@@ -6,8 +6,22 @@
 ## Particularly verify: existingSecret key name and the console Service name.
 
 ## Deployment mode — single node, single drive.
-## Durability is provided by Longhorn's 3× replication of the underlying PVC.
+## Longhorn replicates the underlying PVC.
 mode: standalone
+
+## Chart 5.4.0 joins repository and tag with a colon. Pin the ARM64 manifest
+## verified against the original Quay image, even if the mirror retags it.
+image:
+  repository: docker.io/josenoriega/minio-minio
+  tag: "RELEASE.2024-12-18T13-15-44Z@sha256:dca4c608031e569387ebb9dbc5738542a4ddd68f57464c1f7ad5a2d31cefcb8d"
+  pullPolicy: IfNotPresent
+
+nodeSelector:
+  kubernetes.io/arch: arm64
+
+## Stop the old writer before starting its replacement on the single RWO PVC.
+deploymentUpdate:
+  type: Recreate
 
 ## MinIO auth — reference the SealedSecret; do NOT set rootUser/rootPassword inline.
 ## Chart 5.x key is `existingSecret` at the top level (not `auth.existingSecret`).
