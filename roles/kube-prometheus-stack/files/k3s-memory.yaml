@@ -14,6 +14,7 @@ spec:
           expr: max by (node) (process_resident_memory_bytes{job="kubelet"}) > 4 * 1024^3
           for: 15m
           labels:
+            namespace: monitoring
             severity: warning
           annotations:
             summary: "K3s RSS above 4 GiB on {{ $labels.node }} for 15 minutes"
@@ -27,6 +28,7 @@ spec:
             )
           for: 1h
           labels:
+            namespace: monitoring
             severity: warning
           annotations:
             summary: "K3s RSS on {{ $labels.node }} above 2 GiB and growing over 64 MiB/hour (6h trend)"
@@ -34,6 +36,7 @@ spec:
           expr: |
             max by (instance) (increase(node_vmstat_oom_kill{job="node-exporter"}[10m])) > 0
           labels:
+            namespace: monitoring
             severity: critical
           annotations:
             summary: "Kernel OOM kill on {{ $labels.instance }} within 10 minutes"

@@ -16,14 +16,14 @@ tests:
       - eval_time: 15m
         alertname: K3sMemoryHigh
         exp_alerts:
-          - exp_labels: {node: high, severity: warning}
+          - exp_labels: {namespace: monitoring, node: high, severity: warning}
             exp_annotations:
               summary: "K3s RSS above 4 GiB on high for 15 minutes"
       - {eval_time: 16m, alertname: K3sMemoryHigh, exp_alerts: []}
       - eval_time: 3m
         alertname: VanlabHostOOMKill
         exp_alerts:
-          - exp_labels: {instance: "blade:9100", severity: critical}
+          - exp_labels: {namespace: monitoring, instance: "blade:9100", severity: critical}
             exp_annotations:
               summary: "Kernel OOM kill on blade:9100 within 10 minutes"
               description: "Check kernel logs for the victim and whether host or container memory was exhausted."
@@ -47,6 +47,6 @@ tests:
       - eval_time: 421m
         alertname: K3sMemoryGrowing
         exp_alerts:
-          - exp_labels: {node: growing, severity: warning}
+          - exp_labels: {namespace: monitoring, node: growing, severity: warning}
             exp_annotations:
               summary: "K3s RSS on growing above 2 GiB and growing over 64 MiB/hour (6h trend)"

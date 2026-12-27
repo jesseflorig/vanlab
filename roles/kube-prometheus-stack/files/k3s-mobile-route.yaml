@@ -1,0 +1,36 @@
+# Opt-in only. The operator adds namespace="monitoring" to this route.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: vanlab-k3s-mobile
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  route:
+    receiver: mobile
+    groupBy: [severity]
+    groupWait: 2m
+    groupInterval: 5m
+    repeatInterval: 4h
+    matchers:
+      - name: alertname
+        matchType: '=~'
+        value: 'K3sMemoryHigh|K3sMemoryGrowing|VanlabHostOOMKill|VanlabMobileTest'
+    routes:
+      - receiver: mobile
+        groupBy: [alertname, instance]
+        groupWait: 0s
+        groupInterval: 1m
+        repeatInterval: 1h
+        matchers:
+          - name: severity
+            value: critical
+            matchType: '='
+  receivers:
+    - name: mobile
+      webhookConfigs:
+        - urlSecret:
+            name: vanlab-k3s-webhook
+            key: url
+          sendResolved: true
