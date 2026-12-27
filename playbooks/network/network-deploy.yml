@@ -714,12 +714,20 @@
         status_code: [200]
       register: existing_dnat_rules
 
-    - name: Check if fleet1.lan HTTPS DNAT rule already exists
+    - name: Find the managed LAN HTTPS redirect
       ansible.builtin.set_fact:
-        fleet1_lan_dnat_exists: >-
+        fleet1_lan_https_rules: >-
           {{ existing_dnat_rules.json.rows
              | selectattr('descr', 'equalto', 'fleet1.lan HTTPS → Traefik NodePort')
-             | list | length > 0 }}
+             | list }}
+
+    - name: Refuse ambiguous LAN HTTPS redirects
+      ansible.builtin.assert:
+        that: fleet1_lan_https_rules | length <= 1
+
+    - name: Check if fleet1.lan HTTPS DNAT rule already exists
+      ansible.builtin.set_fact:
+        fleet1_lan_dnat_exists: "{{ fleet1_lan_https_rules | length > 0 }}"
 
     - name: Create fleet1.lan HTTPS → Traefik NodePort DNAT rule
       ansible.builtin.uri:
@@ -738,8 +746,8 @@
             ipprotocol: inet
             protocol: tcp
             destination:
-              network: ""
-              address: "10.1.20.11"
+              # An empty network matches every LAN HTTPS destination.
+              network: "10.1.20.11/32"
               port: "443"
               not: "0"
             target: "10.1.20.11"
@@ -752,6 +760,37 @@
       register: dnat_create_result
       when: not fleet1_lan_dnat_exists
       changed_when: dnat_create_result.json.result | default('') == 'saved'
+
+    - name: Restrict an existing LAN HTTPS redirect to the Traefik host
+      ansible.builtin.uri:
+        url: "{{ opnsense_api_base }}/firewall/d_nat/setRule/{{ item.uuid }}"
+        method: POST
+        url_username: "{{ opnsense_api_key }}"
+        url_password: "{{ opnsense_api_secret }}"
+        force_basic_auth: true
+        validate_certs: "{{ opnsense_api_verify_ssl }}"
+        body_format: json
+        body:
+          rule:
+            destination:
+              network: "10.1.20.11/32"
+      loop: "{{ fleet1_lan_https_rules }}"
+      when:
+        - item.interface == 'lan'
+        - item.ipprotocol == 'inet'
+        - item.protocol == 'tcp'
+        - item['destination.port'] == '443'
+        - item['destination.not'] == '0'
+        - item.target == '10.1.20.11'
+        - item['local-port'] == '30443'
+        - item['destination.network'] == ''
+        - item['destination.address'] == ''
+        - item['source.network'] == ''
+        - item['source.address'] == ''
+      no_log: true
+      register: lan_https_repair
+      failed_when: lan_https_repair.json.result | default('') != 'saved'
+      changed_when: lan_https_repair.json.result | default('') == 'saved'
 
     - name: Check if fleet1.lan MQTTS DNAT rule already exists
       ansible.builtin.set_fact:
@@ -883,7 +922,8 @@
         status_code: [200]
       register: dnat_apply_result
       when: >-
-        not fleet1_lan_dnat_exists or not fleet1_lan_mqtts_dnat_exists or
+        not fleet1_lan_dnat_exists or lan_https_repair is changed or
+        not fleet1_lan_mqtts_dnat_exists or
         not vlan50_https_dnat_exists or not vlan50_mqtts_dnat_exists
       changed_when: dnat_apply_result.json.status | default('') == 'ok'
 
