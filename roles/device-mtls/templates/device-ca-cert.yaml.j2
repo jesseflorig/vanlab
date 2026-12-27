@@ -12,6 +12,7 @@ spec:
   commonName: "{{ device_mtls_ca_name }}"
   secretName: "{{ device_mtls_ca_secret_name }}"
   privateKey:
+    rotationPolicy: Never
     algorithm: RSA
     size: 4096
   duration: "{{ device_mtls_ca_duration }}"

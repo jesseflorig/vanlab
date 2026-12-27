@@ -1,0 +1,21 @@
+- name: Identify the installed cert-manager release including failed revisions
+  ansible.builtin.command: >
+    helm list --all --namespace {{ cert_manager_namespace }}
+    --filter ^cert-manager$ --output json
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  register: cm_list
+  check_mode: false
+  changed_when: false
+
+- name: Require an unambiguous healthy release or a fresh installation
+  ansible.builtin.assert:
+    that:
+      - releases | length <= 1
+      - not releases or (releases[0].status == 'deployed' and releases[0].app_version | length > 0)
+  vars:
+    releases: "{{ cm_list.stdout | from_json }}"
+
+- name: Record installed version
+  ansible.builtin.set_fact:
+    cm_current: "{{ (cm_list.stdout | from_json | first).app_version | default('') }}"
