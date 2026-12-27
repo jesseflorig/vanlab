@@ -1,0 +1,40 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: vanlab-k3s-memory
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: vanlab.k3s.memory
+      rules:
+        # K3s embeds kubelet. Its process metrics cover the full server or agent.
+        - alert: K3sMemoryHigh
+          expr: max by (node) (process_resident_memory_bytes{job="kubelet"}) > 4 * 1024^3
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "K3s RSS above 4 GiB on {{ $labels.node }} for 15 minutes"
+        - alert: K3sMemoryGrowing
+          expr: |
+            max by (node) (
+              process_resident_memory_bytes{job="kubelet"} > 2 * 1024^3
+              and deriv(process_resident_memory_bytes{job="kubelet"}[6h]) * 3600 > 64 * 1024^2
+              and time() - process_start_time_seconds{job="kubelet"} > 21600
+              and count_over_time(process_resident_memory_bytes{job="kubelet"}[6h]) >= 300
+            )
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "K3s RSS on {{ $labels.node }} above 2 GiB and growing over 64 MiB/hour (6h trend)"
+        - alert: VanlabHostOOMKill
+          expr: |
+            max by (instance) (increase(node_vmstat_oom_kill{job="node-exporter"}[10m])) > 0
+          labels:
+            severity: critical
+          annotations:
+            summary: "Kernel OOM kill on {{ $labels.instance }} within 10 minutes"
+            description: "Check kernel logs for the victim and whether host or container memory was exhausted."

@@ -1,0 +1,52 @@
+rule_files: [rules.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'process_resident_memory_bytes{job="kubelet",node="high"}'
+        values: '5000000000x15 1000000000'
+      - series: 'process_resident_memory_bytes{job="kubelet",node="brief"}'
+        values: '5000000000x13 1000000000x2'
+      - series: 'node_vmstat_oom_kill{job="node-exporter",instance="blade:9100"}'
+        values: '0 0 1x14'
+      - series: 'node_vmstat_oom_kill{job="node-exporter",instance="reset"}'
+        values: '4 4 0x14'
+    alert_rule_test:
+      - {eval_time: 14m, alertname: K3sMemoryHigh, exp_alerts: []}
+      - eval_time: 15m
+        alertname: K3sMemoryHigh
+        exp_alerts:
+          - exp_labels: {node: high, severity: warning}
+            exp_annotations:
+              summary: "K3s RSS above 4 GiB on high for 15 minutes"
+      - {eval_time: 16m, alertname: K3sMemoryHigh, exp_alerts: []}
+      - eval_time: 3m
+        alertname: VanlabHostOOMKill
+        exp_alerts:
+          - exp_labels: {instance: "blade:9100", severity: critical}
+            exp_annotations:
+              summary: "Kernel OOM kill on blade:9100 within 10 minutes"
+              description: "Check kernel logs for the victim and whether host or container memory was exhausted."
+      - {eval_time: 15m, alertname: VanlabHostOOMKill, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - series: 'process_resident_memory_bytes{job="kubelet",node="growing"}'
+        values: '2200000000+2000000x422'
+      - series: 'process_start_time_seconds{job="kubelet",node="growing"}'
+        values: '0x422'
+      - series: 'process_resident_memory_bytes{job="kubelet",node="restart"}'
+        values: '2200000000+2000000x422'
+      - series: 'process_start_time_seconds{job="kubelet",node="restart"}'
+        values: '0x330 19860x91'
+      - series: 'process_resident_memory_bytes{job="kubelet",node="stable"}'
+        values: '2300000000x422'
+      - series: 'process_start_time_seconds{job="kubelet",node="stable"}'
+        values: '0x422'
+    alert_rule_test:
+      - {eval_time: 420m, alertname: K3sMemoryGrowing, exp_alerts: []}
+      - eval_time: 421m
+        alertname: K3sMemoryGrowing
+        exp_alerts:
+          - exp_labels: {node: growing, severity: warning}
+            exp_annotations:
+              summary: "K3s RSS on growing above 2 GiB and growing over 64 MiB/hour (6h trend)"

@@ -47,12 +47,18 @@ class PrometheusTest(unittest.TestCase):
     def test_render(self):
         self.check_render(subprocess.check_output(helm_command(), input=values(), text=True))
 
+    def test_memory_rules(self):
+        self.check_rules(ROLE / "files/k3s-memory.yaml", "k3s-memory.test.yml")
+
     def test_backup_rule(self):
         rule = ROOT / "manifests/longhorn-backup/prometheus-rules.yaml"
+        self.check_rules(rule, "longhorn-backup.test.yml")
+
+    def check_rules(self, rule, fixture):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / "rules.yml").write_text(yaml.safe_dump(yaml.safe_load(rule.read_text())["spec"]))
-            (path / "sample.yml").write_bytes((ROOT / "tests/longhorn-backup.test.yml").read_bytes())
+            (path / "sample.yml").write_bytes((ROOT / "tests" / fixture).read_bytes())
             subprocess.run(["promtool", "test", "rules", "sample.yml"], cwd=tmp, check=True)
 
 
