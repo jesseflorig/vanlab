@@ -4,8 +4,14 @@
 prometheus:
   prometheusSpec:
     serviceMonitorSelectorNilUsesHelmValues: false
+    retention: "{{ prometheus_retention }}"
+    retentionSize: "{{ prometheus_retention_size }}"
     storageSpec:
       volumeClaimTemplate:
+        metadata:
+          labels:
+            recurring-job.longhorn.io/source: enabled
+            recurring-job-group.longhorn.io/tier-b: enabled
         spec:
           storageClassName: longhorn
           accessModes: [ReadWriteOnce]

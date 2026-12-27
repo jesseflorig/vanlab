@@ -21,7 +21,8 @@ spec:
     - name: longhorn.backup
       rules:
         - alert: LonghornBackupFailed
-          expr: longhorn_backup_state == 3
+          # Longhorn v1.11.1 reports Completed as 3 and Error as 4.
+          expr: longhorn_backup_state == 4
           for: 10m
           labels:
             severity: warning

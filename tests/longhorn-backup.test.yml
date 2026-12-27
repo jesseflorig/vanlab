@@ -1,0 +1,28 @@
+rule_files: [rules.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'longhorn_backup_state{backup="success",volume="a"}'
+        values: '3x12'
+      - series: 'longhorn_backup_state{backup="failure",volume="b"}'
+        values: '4x10 3x2'
+      - series: 'longhorn_backup_state{backup="transient",volume="c"}'
+        values: '4x8 3x4'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: LonghornBackupFailed
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: LonghornBackupFailed
+        exp_alerts:
+          - exp_labels:
+              backup: failure
+              volume: b
+              severity: warning
+            exp_annotations:
+              summary: Longhorn backup failed
+              description: Longhorn backup failure on volume b has been in error state for more than 10 minutes.
+      - eval_time: 11m
+        alertname: LonghornBackupFailed
+        exp_alerts: []
