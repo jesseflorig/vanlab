@@ -1,4 +1,7 @@
 ---
+- name: Reserve inotify capacity for K3s and host services
+  ansible.builtin.import_playbook: k3s-inotify.yml
+
 - name: Prepare all K3s cluster nodes
   hosts: cluster
   become: true
