@@ -49,7 +49,8 @@ cp group_vars/example.all.yml group_vars/all.yml
 | Disk health | `ansible-playbook -i hosts.ini playbooks/utilities/disk-health.yml` |
 | Drain & shut down node | `ansible-playbook -i hosts.ini playbooks/utilities/drain-shutdown.yml -e target=<node>` |
 | Push branch and open a Gitea PR | `make pr` |
-| Merge on Gitea and update local main | `make merge` |
+| Merge on Gitea and run sync | `make merge` |
+| Fast-forward local main from Gitea and publish main to GitHub | `make sync` |
 | Check public GitHub mirror | `make mirror-check` |
 
 ## Docs

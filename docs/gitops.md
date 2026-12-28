@@ -35,14 +35,16 @@ Gitea is authoritative. GitHub is a public copy of main. Review all outgoing com
 
 1. Configure the local `gitea` SSH remote and an HTTPS Git credential helper for gitea.fleet1.lan. The PR commands use Python 3 and curl with trusted TLS.
 2. Run `make pr` to push the current branch and open a Gitea PR. Review and approve it on Gitea.
-3. Run `make merge` from the reviewed commit to merge on Gitea and update local main. If merged through the web UI, run `make sync` in a clean checkout. This fast-forwards from Gitea and leaves branch cleanup separate.
-4. Run `make mirror-check` to compare live main commits. A mismatch or network failure returns a nonzero status.
+3. Run `make merge` on the reviewed branch to merge on Gitea and run `make sync`. After a web merge, run `make sync` yourself from a clean checkout. Plain Git pulls have no publication side effects.
+4. Run `make mirror-check` for a read-only comparison of local main and both live main commits. A mismatch or network failure returns a nonzero status.
 
-### Public mirror worker (proposed, disabled)
+### Publishing main from your Mac
 
-GitHub main remains locked between manual updates. No automatic publication is configured. A lock blocks the worker too. Before enabling it, restrict main updates to a dedicated GitHub App and retain separate deletion and force-push protections. Give the worker read-only Gitea SSH access and short-lived GitHub repository contents write access. Pin the Gitea host key and configure HTTPS credentials outside the repository.
+Use your existing SSH access to Gitea on port 30022 and the owner account on github.com. The GitHub publisher ruleset limits main updates to the owner. A separate history ruleset blocks force pushes and branch deletion for everyone. GitHub recognizes the account, so the owner must still avoid editing main through the web UI.
 
-Run a reviewed, separately installed copy of `bash /path/to/mirror-main.sh publish` in a dedicated bare repository with Git and Bash. Use one timer instance, retry after outages and alert on failures. The script fetches only Gitea main and verifies fast-forward ancestry before publishing. It never checks out repository code. If histories diverge, stop and inspect GitHub-only commits before any further publication. Verify with `make mirror-check`.
+`make sync` verifies the configured Gitea tip against the canonical repository, switches to local main and fast-forwards it. If GitHub is behind, the command invokes the bare publisher on demand. It caches only objects fetched directly from Gitea main in the Git common directory under `vanlab-mirror.git`. It rejects a changed source tip or unproven ancestry, publishes only the verified commit to GitHub main and checks all three tips. The development checkout's direct-push guard stays in place.
+
+If GitHub is unavailable, local main stays updated. Retry `make sync` after reconnecting, even if there is nothing new on Gitea. If either main has independent commits, inspect them before proceeding. Never force a sync. No timer, background runner or pull hook is involved.
 
 ## First-time Bootstrap
 

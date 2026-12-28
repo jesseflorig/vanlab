@@ -17,12 +17,7 @@ merge:
 	$(MAKE) sync
 
 sync:
-	@test -z "$$(git status --porcelain)" || { echo "Clean the working tree first"; exit 1; }
-	git fetch --no-tags gitea refs/heads/main:refs/remotes/gitea/main
-	git merge-base --is-ancestor refs/heads/main refs/remotes/gitea/main
-	git switch main
-	git merge --ff-only refs/remotes/gitea/main
-	@test "$$(git rev-parse HEAD)" = "$$(git rev-parse refs/remotes/gitea/main)"
+	bash scripts/mirror-main.sh sync
 
 mirror-check:
 	bash scripts/mirror-main.sh check

@@ -82,11 +82,11 @@ YAML (Ansible 2.x) — follows existing project conventions: Follow standard con
 
 Gitea is authoritative. GitHub is a public copy of main. Treat everything merged to main, including the full commit history, as public.
 
-1. Run `make sync` with a clean worktree and create a feature branch named `NNN-short-description` from main.
+1. With a clean worktree, run `make sync` when publication is authorized. It switches to main, fast-forwards from Gitea and publishes that commit to GitHub. Use `make mirror-check` for a read-only comparison. Create a feature branch named `NNN-short-description` from current main.
 2. Commit only on the feature branch. Review every outgoing commit for secrets and private data.
 3. With explicit approval, use `make pr` to push the branch to Gitea and open its PR.
-4. With explicit merge approval, run `make merge` on the reviewed branch. It merges on Gitea and fast-forwards local main.
-5. Check parity with `make mirror-check`. Follow docs/gitops.md for publication. Never bypass hooks, force push, or publish feature branches to GitHub.
+4. With explicit merge and publication approval, run `make merge` on the reviewed branch. It merges on Gitea and runs `make sync`.
+5. If publication fails after merge, retry `make sync` as described in docs/gitops.md. Never bypass hooks, force push, or publish feature branches to GitHub.
 6. Delete merged local branches with `git branch -d`. Stop if safe deletion fails. Ask before deleting remote branches.
 
 <!-- MANUAL ADDITIONS END -->
