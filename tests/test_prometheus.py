@@ -31,6 +31,15 @@ def helm_command():
 
 
 class PrometheusTest(unittest.TestCase):
+    def test_etcd_textfile_directory(self):
+        config = yaml.safe_load(values())
+        args = config["prometheus-node-exporter"]["extraArgs"]
+        self.assertIn("--collector.textfile.directory=/host/root/run/vanlab-etcd", args)
+        for option in ("mount-points-exclude", "fs-types-exclude"):
+            self.assertTrue(any(a.startswith("--collector.filesystem." + option + "=")
+                                for a in args))
+        self.assertFalse(config["kubeEtcd"]["enabled"])
+
     def test_logging_monitor(self):
         monitor = yaml.safe_load((ROLE / "files/logging-servicemonitor.yaml").read_text())
         self.assertEqual(monitor["kind"], "ServiceMonitor")
@@ -69,6 +78,9 @@ class PrometheusTest(unittest.TestCase):
 
     def test_root_disk_rule(self):
         self.check_rules(ROLE / "files/root-disk.yaml", "root-disk.test.yml")
+
+    def test_etcd_rule(self):
+        self.check_rules(ROLE / "files/etcd.yaml", "etcd.test.yml")
 
     def test_backup_rule(self):
         rule = ROOT / "manifests/longhorn-backup/prometheus-rules.yaml"
