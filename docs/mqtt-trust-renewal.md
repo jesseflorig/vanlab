@@ -1,7 +1,8 @@
 # Always-on MQTT trust renewal
 
 Observation, scheduled distribution and the three-year issuer policy were
-deployed on 2026-12-28. Publication of revision 5 is blocked on broker TLS.
+deployed on 2026-12-28. The broker now serves a revision 5 leaf. Clients
+still trust both revisions pending finalization.
 The observer cannot update clients or restart services.
 
 ## Running the observer
@@ -85,15 +86,24 @@ client leaf lifetimes, and track Frigate's separate client certificate, due
 On 2026-12-28 the duration change reconciled without immediate issuance.
 Manual renewal issued revision 5, expiring 2029-12-27 21:09:12 UTC. The
 public key stayed the same but the Subject Key Identifier changed. The
-existing broker leaf references the old identifier. Both HA and the NVR
+previous broker leaf referenced the old identifier. Both HA and the NVR
 verified TLS with revision 4 or the ordered pair, and rejected revision 5
 alone. The publisher refused the update. Its public ConfigMap and the
 monitoring baseline stayed on revision 4.
 
-Complete this transition **before 2027-02-14 05:19:15 UTC**. The broker
-leaf's scheduled renewal on March 29 would be too late. The bridge requires
+On 2026-12-28 the operator confirmed that no IoT devices had been
+provisioned. There were no offline devices to migrate. Home Assistant,
+Node-RED and Frigate were the complete MQTT client inventory. Provision
+future devices with the current verified CA, not the retired revision 4.
+
+Steps 1–4 completed on 2026-12-28. The renewed Mosquitto certificate expires
+2027-12-28 21:33:53 UTC. All three clients reauthenticated after the broker
+restart. In-memory TLS checks using revision 5 alone passed on all three
+clients and covered every DNS name in the server certificate.
+
+Complete step 5 **before 2027-02-14 05:19:15 UTC**. The bridge requires
 both CAs to be valid and the exact reviewed fingerprints. Keep the observer
-and expiry warnings active. A new-only TLS probe will fail until cutover.
+and expiry warnings active until finalization.
 
 1. Before any broker change, inventory every TLS consumer, including
    Node-RED, embedded devices and offline clients. Verify a recovery path
