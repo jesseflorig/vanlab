@@ -65,3 +65,13 @@
       - "Grafana:    https://{{ grafana_hostname }}"
       - "Prometheus: https://{{ prometheus_hostname }}"
   run_once: true
+
+- name: Apply K3s memory and host OOM alerts
+  ansible.builtin.command:
+    cmd: kubectl apply -f -
+    stdin: "{{ lookup('ansible.builtin.file', 'k3s-memory.yaml', allow_unsafe=False) }}"
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  register: k3s_memory_rules
+  changed_when: "'unchanged' not in k3s_memory_rules.stdout"
+  run_once: true

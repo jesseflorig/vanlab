@@ -1,0 +1,23 @@
+# Substitute both placeholders in memory before submitting to Home Assistant.
+alias: Vanlab K3s mobile alerts
+mode: queued
+max: 10
+triggers:
+  - trigger: webhook
+    webhook_id: REPLACE_WEBHOOK_ID
+    allowed_methods: [POST]
+    local_only: true
+conditions:
+  - condition: template
+    value_template: >-
+      {{ trigger.json is defined and trigger.json.status in ['firing', 'resolved']
+         and trigger.json.alerts | default([]) | length > 0 }}
+actions:
+  - action: notify.mobile_app_REPLACE_DEVICE
+    data:
+      title: >-
+        Vanlab · {{ trigger.json.status | upper }} · {{ trigger.json.commonLabels.severity | default('alert') }}
+      message: |-
+        {% for item in trigger.json.alerts -%}
+        {{ item.status | upper }} · {{ item.annotations.summary | default('Vanlab alert') }}
+        {% endfor %}
