@@ -118,9 +118,11 @@ kubectl -n home-automation create configmap mqtt-client-tools \
   --from-file=deploy/mqtt-trust-distribution/client.py --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-Append the two volumes and mounts in home-assistant-values.patch.yaml to the
-Helm values and source template. Reconcile existing template drift first.
-Schedule the pod replacement separately. Before reconfiguring the integration,
+The Helm values and source template include both read-only mounts from
+home-assistant-values.patch.yaml. Create the helper ConfigMap and verify the
+publisher's baseline before syncing the Home Assistant app. Both containers
+use the same pinned 2026.12.3 digest. Schedule pod replacement separately.
+Before reconfiguring the integration,
 verify the public CA against the inline certificate. Copy the verified baseline
 to /config/mqtt-trust/ca.crt on persistent storage. Select this absolute CA
 file in MQTT, retain hostname verification and check the four switches. Run

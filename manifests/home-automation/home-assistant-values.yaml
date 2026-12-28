@@ -1,14 +1,14 @@
 ---
-# Home Assistant Helm values — pajikos/home-assistant 0.3.52
-# Managed by ArgoCD; generated from roles/home-assistant/templates/values.yaml.j2
+# Home Assistant Helm values — pajikos/home-assistant chart.
+# arm64 native image; Longhorn-backed PVC; Traefik HTTPS ingress.
 
 podAnnotations:
   configmap.reloader.stakater.com/reload: "home-assistant-config-extra"
 
 image:
   repository: ghcr.io/home-assistant/home-assistant
-  tag: "latest"
-  pullPolicy: Always
+  tag: "2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
+  pullPolicy: IfNotPresent
 
 persistence:
   enabled: true
@@ -16,6 +16,23 @@ persistence:
   size: 10Gi
   accessMode: ReadWriteOnce
 
+# Preserve the existing shared system bundle. MQTT uses its own verified file.
+initContainers:
+  - name: install-ca-cert
+    image: ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
+    imagePullPolicy: IfNotPresent
+    command:
+      - sh
+      - -c
+      - cat /etc/ssl/certs/ca-certificates.crt /certs/mqtt-client/ca.crt > /shared-certs/ca-certificates.crt
+    volumeMounts:
+      - name: mqtt-client-cert
+        mountPath: /certs/mqtt-client
+        readOnly: true
+      - name: shared-certs
+        mountPath: /shared-certs
+
+# Mount extra config fragments and the MQTT client certificate.
 additionalVolumes:
   - name: config-extra
     configMap:
@@ -23,6 +40,16 @@ additionalVolumes:
   - name: mqtt-client-cert
     secret:
       secretName: home-assistant-mqtt-client
+  - name: shared-certs
+    emptyDir: {}
+  - name: mqtt-client-tools
+    configMap:
+      name: mqtt-client-tools
+  - name: mqtt-public
+    configMap:
+      name: mqtt-trust-public
+      items:
+        - {key: ca.crt, path: ca.crt}
 
 additionalMounts:
   - name: config-extra
@@ -30,6 +57,14 @@ additionalMounts:
     readOnly: true
   - name: mqtt-client-cert
     mountPath: /certs/mqtt-client
+    readOnly: true
+  - name: shared-certs
+    mountPath: /etc/ssl/certs
+  - name: mqtt-client-tools
+    mountPath: /opt/vanlab-mqtt
+    readOnly: true
+  - name: mqtt-public
+    mountPath: /certs/mqtt-public
     readOnly: true
 
 ingress:
@@ -43,8 +78,11 @@ ingress:
       paths:
         - path: /
           pathType: Prefix
-  # hass.fleet1.lan moved to manifests/home-automation/fleet1-lan-ingressroutes.yaml (mTLS)
 
+# Home Assistant must know it is behind a reverse proxy to trust X-Forwarded-For.
+# The http: block is provided via the config-extra ConfigMap (packages/http.yaml).
 env:
   - name: TZ
     value: America/New_York
+  - name: SSL_CERT_FILE
+    value: /etc/ssl/certs/ca-certificates.crt

@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import jinja2
 from cryptography import x509
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives import hashes
@@ -34,6 +35,27 @@ client = helper("client")
 
 
 class ObserverTests(unittest.TestCase):
+    def test_home_assistant_pinned_and_read_only(self):
+        repo = ROOT.parents[1]
+        role = repo / "roles/home-assistant"
+        defaults = yaml.safe_load((role / "defaults/main.yml").read_text())
+        template = jinja2.Template((role / "templates/values.yaml.j2").read_text(),
+                                   undefined=jinja2.StrictUndefined)
+        desired = yaml.safe_load((repo / "manifests/home-automation/home-assistant-values.yaml").read_text())
+        self.assertEqual(yaml.safe_load(template.render(defaults)), desired)
+        tag = desired["image"]["tag"]
+        self.assertRegex(tag, r"^2026\.12\.3@sha256:[0-9a-f]{64}$")
+        init, = desired["initContainers"]
+        self.assertEqual(init["image"], desired["image"]["repository"] + ":" + tag)
+        self.assertEqual(init["imagePullPolicy"], "IfNotPresent")
+        self.assertEqual(desired["image"]["pullPolicy"], "IfNotPresent")
+        mount_patch = ROOT.parent / "mqtt-trust-distribution/home-assistant-values.patch.yaml"
+        for field, items in yaml.safe_load(mount_patch.read_text()).items():
+            for item in items:
+                self.assertIn(item, desired[field])
+        mounts = {m["name"] for m in desired["additionalMounts"]}
+        self.assertTrue({"config-extra", "mqtt-client-cert", "shared-certs"} <= mounts)
+
     def test_alert_baseline_matches_verified_client_expiry(self):
         rules = yaml.safe_load((ROOT / "alerts.yaml").read_text())["spec"]["groups"][0]["rules"]
         self.assertEqual(rules[0]["expr"], f"vector({int(obs.EXPIRES.timestamp())})")
