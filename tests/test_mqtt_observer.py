@@ -19,6 +19,10 @@ spec.loader.exec_module(obs)
 
 
 class ObserverTests(unittest.TestCase):
+    def test_alert_baseline_matches_verified_client_expiry(self):
+        rules = yaml.safe_load((ROOT / "alerts.yaml").read_text())["spec"]["groups"][0]["rules"]
+        self.assertEqual(rules[0]["expr"], f"vector({int(obs.EXPIRES.timestamp())})")
+
     def setUp(self):
         self.key = ec.generate_private_key(ec.SECP256R1())
         self.now = obs.EXPIRES - timedelta(days=10)

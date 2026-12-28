@@ -28,12 +28,41 @@ It checks broker TLS, without authenticating to MQTT or publishing messages.
 - `renewal_pending` means a newer expiry with the same key passed validation.
   This is a successful observation. Review and refresh both clients before the
   baseline expiry, verify the installed copies and update the baseline digest
-  and expiry in observe.py. Rebuild and apply the bundle after review.
+  and expiry in observe.py and the matching epoch in alerts.yaml. Rebuild
+  and apply both the bundle and the rules after review.
 - `failed` returns nonzero. Inspect the reported stage for API access,
   an invalid certificate or a failed broker connection. Investigate any key
   change independently. Never update the public key pin automatically.
 
-No dedicated mobile route or missed-run alert is installed by this bundle.
+## Mobile alerts
+
+These opt-in resources are separate from the observer's Kustomize bundle.
+Apply the ServiceMonitor first and confirm that exactly one MQTT issuer series
+is present before enabling rules. Review the live shared mobile matcher before
+applying it to avoid removing other opt-in alerts.
+
+```sh
+kubectl apply -f deploy/mqtt-trust-observer/issuer-monitor.yaml
+# PromQL: certmanager_certificate_not_after_timestamp_seconds{vanlab_monitor="mqtt-trust"}
+kubectl apply -f deploy/mqtt-trust-observer/alerts.yaml
+kubectl apply -f roles/kube-prometheus-stack/files/k3s-mobile-route.yaml
+```
+
+| Alert | Condition | Hold |
+| --- | --- | --- |
+| VanlabMqttObserverFailed | Failed attempt newer than the most recent success, with no successful retry | 5 min |
+| VanlabMqttObserverMissed | CronJob metadata missing or 48 hours without success, starting from creation | 10 min |
+| VanlabMqttIssuerMissing | No issuer expiry sample | 20 min |
+| VanlabMqttRenewalPending | Issuer expiry advanced or client baseline within 30 days | 10 min |
+| VanlabMqttTrustCritical | Client baseline within 7 days or expired | 10 min |
+
+Missed checks and critical expiry use immediate critical routing. Warnings
+use the existing two-minute group wait. The critical expiry replaces the
+renewal warning. Its warning recovery alone does not prove client updates.
+Expiry comparisons use cert-manager metrics independently of the observer.
+They cannot confirm the new certificate passed the observer checks. Check
+the Job log before any refresh. Both delivery and evaluation depend on K3s.
+
 To pause future jobs, set the CronJob's spec.suspend to true. Running jobs
 finish independently. To resume, reapply the bundle with suspend set to false.
 

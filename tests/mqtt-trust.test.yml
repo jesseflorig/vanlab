@@ -1,0 +1,52 @@
+rule_files: [rules.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'kube_cronjob_created{namespace="home-automation",cronjob="mqtt-trust-observer"}'
+        values: '0x20'
+      - series: 'kube_cronjob_status_last_successful_time{namespace="home-automation",cronjob="mqtt-trust-observer"}'
+        values: '0x7 480x12'
+      - series: 'kube_job_owner{namespace="home-automation",job_name="run",owner_kind="CronJob",owner_name="mqtt-trust-observer"}'
+        values: '1x20'
+      - series: 'kube_job_created{namespace="home-automation",job_name="run"}'
+        values: '60x20'
+      - series: 'kube_job_status_failed{namespace="home-automation",job_name="run"}'
+        values: '0 1x19'
+      - series: 'certmanager_certificate_not_after_timestamp_seconds{vanlab_monitor="mqtt-trust"}'
+        values: '1802582355 1900000000x19'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: VanlabMqttObserverFailed, exp_alerts: []}
+      - eval_time: 6m
+        alertname: VanlabMqttObserverFailed
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: warning}
+            exp_annotations: {summary: 'MQTT trust check failed. Inspect the latest observer Job.'}
+      - {eval_time: 8m, alertname: VanlabMqttObserverFailed, exp_alerts: []}
+      - {eval_time: 10m, alertname: VanlabMqttRenewalPending, exp_alerts: []}
+      - eval_time: 11m
+        alertname: VanlabMqttRenewalPending
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: warning}
+            exp_annotations: {summary: 'MQTT issuer renewed or client trust expires within 30 days. Check Frigate and Home Assistant.'}
+      - {eval_time: 20m, alertname: VanlabMqttObserverMissed, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="home-automation",cronjob="mqtt-trust-observer"}'
+        values: '60x2892 173580x3'
+    alert_rule_test:
+      - {eval_time: 48h10m, alertname: VanlabMqttObserverMissed, exp_alerts: []}
+      - eval_time: 48h11m
+        alertname: VanlabMqttObserverMissed
+        exp_alerts: &missed
+          - exp_labels: {namespace: monitoring, severity: critical}
+            exp_annotations: {summary: 'MQTT trust observer missing or no successful check in 48 hours.'}
+      - {eval_time: 48h13m, alertname: VanlabMqttObserverMissed, exp_alerts: []}
+  - interval: 1m
+    alert_rule_test:
+      - {eval_time: 10m, alertname: VanlabMqttObserverMissed, exp_alerts: *missed}
+      - eval_time: 20m
+        alertname: VanlabMqttIssuerMissing
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: warning, vanlab_monitor: mqtt-trust}
+            exp_annotations: {summary: 'MQTT issuer expiry metric missing. Check cert-manager and its scrape.'}

@@ -1,0 +1,63 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: mqtt-trust-observer
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: vanlab.mqtt.trust
+      interval: 1m
+      rules:
+        # Match EXPIRES in observe.py. Advance only after verifying both client copies.
+        - record: vanlab:mqtt_trust_baseline_expiry_seconds
+          expr: vector(1802582355)
+        - record: vanlab:mqtt_trust_last_success_seconds
+          expr: |
+            max(kube_cronjob_status_last_successful_time{namespace="home-automation",cronjob="mqtt-trust-observer"} > 0)
+            or max(kube_cronjob_created{namespace="home-automation",cronjob="mqtt-trust-observer"})
+        - alert: VanlabMqttObserverFailed
+          expr: |
+            max(
+              kube_job_created{namespace="home-automation"}
+              and on(job_name) kube_job_owner{namespace="home-automation",owner_kind="CronJob",owner_name="mqtt-trust-observer"}
+              and on(job_name) (kube_job_status_failed{namespace="home-automation"} > 0)
+              unless on(job_name) (kube_job_status_succeeded{namespace="home-automation"} > 0)
+            ) > vanlab:mqtt_trust_last_success_seconds
+          for: 5m
+          labels: {namespace: monitoring, severity: warning}
+          annotations:
+            summary: 'MQTT trust check failed. Inspect the latest observer Job.'
+        - alert: VanlabMqttObserverMissed
+          expr: |
+            (time() - vanlab:mqtt_trust_last_success_seconds >= 48 * 3600)
+            or absent(vanlab:mqtt_trust_last_success_seconds)
+          for: 10m
+          labels: {namespace: monitoring, severity: critical}
+          annotations:
+            summary: 'MQTT trust observer missing or no successful check in 48 hours.'
+        - alert: VanlabMqttIssuerMissing
+          expr: absent(certmanager_certificate_not_after_timestamp_seconds{vanlab_monitor="mqtt-trust"})
+          for: 20m
+          labels: {namespace: monitoring, severity: warning}
+          annotations:
+            summary: 'MQTT issuer expiry metric missing. Check cert-manager and its scrape.'
+        - alert: VanlabMqttRenewalPending
+          expr: |
+            (
+              max(certmanager_certificate_not_after_timestamp_seconds{vanlab_monitor="mqtt-trust"})
+                > vanlab:mqtt_trust_baseline_expiry_seconds
+              or (vanlab:mqtt_trust_baseline_expiry_seconds - time() <= 30 * 86400)
+            )
+            and (vanlab:mqtt_trust_baseline_expiry_seconds - time() > 7 * 86400)
+          for: 10m
+          labels: {namespace: monitoring, severity: warning}
+          annotations:
+            summary: 'MQTT issuer renewed or client trust expires within 30 days. Check Frigate and Home Assistant.'
+        - alert: VanlabMqttTrustCritical
+          expr: vanlab:mqtt_trust_baseline_expiry_seconds - time() <= 7 * 86400
+          for: 10m
+          labels: {namespace: monitoring, severity: critical}
+          annotations:
+            summary: 'MQTT client trust baseline expires within 7 days or has expired. Verify both clients now.'
