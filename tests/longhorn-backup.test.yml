@@ -26,3 +26,38 @@ tests:
       - eval_time: 11m
         alertname: LonghornBackupFailed
         exp_alerts: []
+
+  # At t=0 these synthetic Unix timestamps are exactly nine days old.
+  - interval: 1m
+    input_series:
+      - series: 'longhorn_volume_last_backup_at{volume="destination",pvc_namespace="minio",pvc="minio"}'
+        values: '-777600x65'
+      - series: 'longhorn_volume_last_backup_at{volume="mosquitto-restore-test-20261227"}'
+        values: '-777600x65'
+      - series: 'longhorn_volume_last_backup_at{volume="prometheus-restore-test-20261227"}'
+        values: '-777600x65'
+      - series: 'longhorn_volume_last_backup_at{volume="pvc-15c61c1d-4f20-4b31-b4a0-9a969d62d112"}'
+        values: '-777600x65'
+      - series: 'longhorn_volume_last_backup_at{volume="pvc-c3380821-b09c-4be4-a8a1-1a3d1fe99e4f"}'
+        values: '-777600x65'
+      - series: 'longhorn_volume_last_backup_at{volume="other",pvc_namespace="apps",pvc="minio"}'
+        values: '-777600x65'
+      - series: 'longhorn_volume_last_backup_at{volume="active",pvc="mosquitto-data"}'
+        values: '-777600x65'
+      - series: 'longhorn_volume_last_backup_at{volume="recent"}'
+        values: '0x65'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: LonghornVolumeNotBackedUp
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: LonghornVolumeNotBackedUp
+        exp_alerts:
+          - exp_labels: {volume: other, pvc_namespace: apps, pvc: minio, severity: warning}
+            exp_annotations:
+              summary: Longhorn volume not backed up in 9 days
+              description: Longhorn volume other has not had a successful backup in over 9 days. Check the backup target and RecurringJob schedules.
+          - exp_labels: {volume: active, pvc: mosquitto-data, severity: warning}
+            exp_annotations:
+              summary: Longhorn volume not backed up in 9 days
+              description: Longhorn volume active has not had a successful backup in over 9 days. Check the backup target and RecurringJob schedules.
