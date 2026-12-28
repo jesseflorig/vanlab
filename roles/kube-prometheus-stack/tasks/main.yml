@@ -75,3 +75,13 @@
   register: k3s_memory_rules
   changed_when: "'unchanged' not in k3s_memory_rules.stdout"
   run_once: true
+
+- name: Monitor Alloy and Loki in the monitoring namespace
+  ansible.builtin.command:
+    cmd: kubectl apply -n {{ monitoring_namespace }} -f -
+    stdin: "{{ lookup('ansible.builtin.file', 'logging-servicemonitor.yaml') }}"
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  register: logging_monitor
+  changed_when: "'unchanged' not in logging_monitor.stdout"
+  run_once: true

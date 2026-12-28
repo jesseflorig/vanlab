@@ -1,0 +1,19 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: vanlab-logging
+spec:
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [alloy, loki]
+  endpoints:
+    - port: http-metrics
+      path: /metrics
+      interval: 30s
+      relabelings:
+        # Loki's headless service exposes the same metrics port as the primary.
+        - action: keep
+          sourceLabels: [__meta_kubernetes_service_name]
+          regex: 'alloy|loki'

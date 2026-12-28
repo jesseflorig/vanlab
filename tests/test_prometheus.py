@@ -1,5 +1,6 @@
 """Use Ansible's Python with Helm and promtool on PATH. No cluster required."""
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -30,6 +31,22 @@ def helm_command():
 
 
 class PrometheusTest(unittest.TestCase):
+    def test_logging_monitor(self):
+        monitor = yaml.safe_load((ROLE / "files/logging-servicemonitor.yaml").read_text())
+        self.assertEqual(monitor["kind"], "ServiceMonitor")
+        spec = monitor["spec"]
+        self.assertNotIn("namespaceSelector", spec)
+        self.assertEqual(spec["selector"]["matchExpressions"], [
+            {"key": "app.kubernetes.io/name", "operator": "In", "values": ["alloy", "loki"]}
+        ])
+        endpoint, = spec["endpoints"]
+        self.assertEqual((endpoint["port"], endpoint["path"]), ("http-metrics", "/metrics"))
+        rule, = endpoint["relabelings"]
+        self.assertEqual(rule["action"], "keep")
+        self.assertEqual(rule["sourceLabels"], ["__meta_kubernetes_service_name"])
+        services = ["alloy", "loki", "loki-headless", "loki-canary", "loki-chunks-cache"]
+        self.assertEqual([s for s in services if re.fullmatch(rule["regex"], s)], ["alloy", "loki"])
+
     def check_render(self, rendered):
         resource = yaml.safe_load(rendered)
         self.assertEqual(resource["kind"], "Prometheus")
