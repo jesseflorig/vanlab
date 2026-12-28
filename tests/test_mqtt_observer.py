@@ -4,6 +4,8 @@ import hashlib
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import subprocess
+import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -16,6 +18,19 @@ ROOT = Path(__file__).resolve().parents[1] / "deploy/mqtt-trust-observer"
 spec = spec_from_file_location("observe", ROOT / "observe.py")
 obs = module_from_spec(spec)
 spec.loader.exec_module(obs)
+
+
+def helper(name):
+    path = ROOT.parent / "mqtt-trust-distribution" / (name + ".py")
+    source = spec_from_file_location(name, path)
+    module = module_from_spec(source)
+    with patch.dict(sys.modules, observe=obs), patch.object(sys, "path", sys.path.copy()):
+        source.loader.exec_module(module)
+    return module
+
+
+publisher = helper("publish")
+client = helper("client")
 
 
 class ObserverTests(unittest.TestCase):
@@ -47,6 +62,109 @@ class ObserverTests(unittest.TestCase):
     def test_baseline_and_renewal(self):
         self.assertEqual(obs.validate(self.baseline, self.now)[0], "baseline")
         self.assertEqual(obs.validate(self.issue(90), self.now)[0], "renewal_pending")
+
+    def test_publisher_guard_and_optimistic_patch(self):
+        stored = {"metadata": {"resourceVersion": "7"}, "data": {"ca.crt": self.baseline.decode()}}
+        with patch.object(publisher, "datetime") as clock, patch.object(obs, "check_broker"), \
+                patch.object(obs, "public_request") as read, patch.object(publisher, "request") as request:
+            clock.now.return_value = self.now
+            request.return_value = stored
+            read.return_value = 4, self.baseline
+            self.assertEqual(publisher.publish(True), "unchanged")
+            request.assert_called_once_with()
+            newer = self.issue(90)
+            read.return_value = 5, newer
+            self.assertEqual(publisher.publish(), "would_publish")
+            request.side_effect = [stored, {"data": {"ca.crt": newer.decode()}}]
+            self.assertEqual(publisher.publish(True), "published")
+            payload, = request.call_args.args
+            self.assertEqual(payload["metadata"], {"resourceVersion": "7"})
+            self.assertEqual(payload["data"]["previous.crt"], self.baseline.decode())
+            self.assertEqual(payload["data"]["ca.crt"], newer.decode())
+
+    def test_suspended_and_least_privilege(self):
+        output = subprocess.check_output(["kubectl", "kustomize", str(ROOT.parent / "mqtt-trust-distribution")])
+        docs = {d["kind"]: d for d in yaml.safe_load_all(output)
+                if d["metadata"]["name"] == "mqtt-trust-publisher"}
+        self.assertTrue(docs["CronJob"]["spec"]["suspend"])
+        self.assertEqual(docs["Role"]["rules"], [
+            dict(apiGroups=[""], resources=["configmaps"], resourceNames=["mqtt-trust-public"],
+                 verbs=["get", "patch"])])
+
+    def test_publisher_requires_baseline_and_valid_tls(self):
+        with patch.object(publisher, "datetime") as clock, patch.object(obs, "check_broker") as tls, \
+                patch.object(obs, "public_request") as read, patch.object(publisher, "request") as request:
+            clock.now.return_value = self.now
+            request.return_value = {"metadata": {"resourceVersion": "1"}}
+            read.return_value = 5, self.issue(90)
+            with self.assertRaisesRegex(ValueError, "unverified_bootstrap"):
+                publisher.publish(True)
+            request.assert_called_once_with()
+            read.return_value = 4, self.baseline
+            self.assertEqual(publisher.publish(), "would_publish")
+            request.reset_mock()
+            tls.side_effect = OSError
+            with self.assertRaises(OSError):
+                publisher.publish(True)
+            request.assert_not_called()
+
+    def test_client_defaults_are_passive(self):
+        root = ROOT.parent / "mqtt-trust-distribution"
+        package = yaml.safe_load((root / "home-assistant-package.yaml").read_text())
+        self.assertFalse(package["automation"][0]["initial_state"])
+        self.assertNotIn("--apply", (root / "vanlab-mqtt-trust.service").read_text())
+        resources = yaml.safe_load((root / "kustomization.yaml").read_text())["resources"]
+        self.assertNotIn("nvr-feed.yaml", resources)
+        feed, service, middleware, route = yaml.safe_load_all((root / "nvr-feed.yaml").read_text())
+        self.assertFalse(feed["spec"]["template"]["spec"]["automountServiceAccountToken"])
+        self.assertEqual(middleware["spec"]["ipAllowList"]["sourceRange"], ["10.1.10.11/32"])
+        self.assertEqual(route["spec"]["routes"][0]["middlewares"][0]["name"],
+                         middleware["metadata"]["name"])
+        self.assertEqual(service["spec"].get("type", "ClusterIP"), "ClusterIP")
+
+    def test_rollout_and_rollback(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(client, "datetime") as clock, \
+                patch.object(obs, "check_broker"):
+            clock.now.return_value = self.now
+            path = Path(temp) / "ca.crt"
+            path.write_bytes(self.baseline)
+            trust = client.Trust(path, "example.invalid", 8883)
+            newer = self.issue(90)
+            calls = []
+            restart = lambda: calls.append(path.read_bytes())
+            self.assertEqual(client.update_nvr(trust, lambda: newer, restart, None), "would_update")
+            self.assertEqual(calls, [])
+            health = iter([False, True])
+            with self.assertRaisesRegex(ValueError, "client_health"):
+                client.update_nvr(trust, lambda: newer, restart, lambda: next(health), True)
+            self.assertEqual(calls, [newer, self.baseline])
+            with self.assertRaisesRegex(ValueError, "rejected_revision"):
+                trust.stage(newer, True)
+            latest = self.issue(120)
+            self.assertEqual(client.update_nvr(trust, lambda: latest, restart, lambda: True, True),
+                             "confirmed")
+            self.assertEqual(trust.stage(latest, True), "unchanged")
+            self.assertEqual(path.read_bytes(), latest)
+            self.assertFalse(trust.pending.exists())
+            with self.assertRaisesRegex(ValueError, "downgrade"):
+                trust.stage(self.baseline, True)
+
+    def test_preflight_failure_and_interruption(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(client, "datetime") as clock, \
+                patch.object(obs, "check_broker") as tls:
+            clock.now.return_value = self.now
+            path = Path(temp) / "ca.crt"
+            path.write_bytes(self.baseline)
+            trust = client.Trust(path, "example.invalid", 8883)
+            tls.side_effect = OSError
+            with self.assertRaises(OSError):
+                trust.stage(self.issue(90), True)
+            self.assertEqual(path.read_bytes(), self.baseline)
+            tls.side_effect = None
+            trust.stage(self.issue(90), True)
+            with self.assertRaisesRegex(RuntimeError, "interrupted_update_restored"):
+                client.update_nvr(trust, None, lambda: None, lambda: True, True)
+            self.assertEqual(path.read_bytes(), self.baseline)
 
     def test_reject_invalid(self):
         from cryptography.exceptions import InvalidSignature

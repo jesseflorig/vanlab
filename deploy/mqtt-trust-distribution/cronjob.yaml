@@ -1,0 +1,59 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: mqtt-trust-publisher
+  namespace: home-automation
+spec:
+  schedule: "30 6 * * *"
+  suspend: true
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 21600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 180
+      backoffLimit: 1
+      template:
+        spec:
+          serviceAccountName: mqtt-trust-publisher
+          restartPolicy: Never
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile: {type: RuntimeDefault}
+          affinity:
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 90
+                  preference:
+                    matchExpressions:
+                      - key: kubernetes.io/hostname
+                        operator: In
+                        values: [node6]
+          containers:
+            - name: publish
+              # Reuse the installed HA runtime for Python and cryptography only.
+              image: ghcr.io/home-assistant/home-assistant@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
+              imagePullPolicy: IfNotPresent
+              command: [python3, -I, -B, /publisher/publish.py, --apply]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {cpu: 250m, memory: 128Mi}
+              volumeMounts:
+                - {name: observer, mountPath: /observer, readOnly: true}
+                - {name: publisher, mountPath: /publisher, readOnly: true}
+          volumes:
+            - name: publisher
+              configMap:
+                name: mqtt-publisher-code
+            - name: observer
+              configMap:
+                name: mqtt-trust-observer

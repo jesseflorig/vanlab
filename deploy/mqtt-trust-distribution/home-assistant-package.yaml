@@ -1,0 +1,61 @@
+# Install locally under /config/packages after setting the MQTT entry ID.
+# The existing MQTT integration must first use /config/mqtt-trust/ca.crt.
+shell_command:
+  mqtt_trust_stage: python3 -I -B /opt/vanlab-mqtt/client.py stage
+  mqtt_trust_confirm: python3 -I -B /opt/vanlab-mqtt/client.py confirm
+  mqtt_trust_restore: python3 -I -B /opt/vanlab-mqtt/client.py rollback
+
+automation:
+  - alias: Vanlab MQTT trust renewal
+    id: vanlab_mqtt_trust_renewal
+    initial_state: false
+    mode: single
+    triggers:
+      - trigger: time
+        at: "03:45:00"
+    variables:
+      mqtt_entry: REPLACE_LOCALLY
+      switches: >-
+        {{ integration_entities('frigate') | select('match', '^switch[.].*record') | list }}
+    conditions:
+      - condition: template
+        value_template: "{{ mqtt_entry != 'REPLACE_LOCALLY' and switches | count == 4 }}"
+    actions:
+      - action: shell_command.mqtt_trust_restore
+        response_variable: interrupted
+      - if: "{{ interrupted.stdout | trim == 'restored' }}"
+        then:
+          - action: homeassistant.reload_config_entry
+            data:
+              entry_id: "{{ mqtt_entry }}"
+          - stop: Reverted interrupted trust refresh
+            error: true
+      - condition: template
+        value_template: >-
+          {{ interrupted.returncode == 0 and switches | select('has_value') | list | count == 4 }}
+      - action: shell_command.mqtt_trust_stage
+        response_variable: result
+      - condition: template
+        value_template: "{{ result.returncode == 0 and result.stdout | trim == 'staged' }}"
+      - action: homeassistant.reload_config_entry
+        continue_on_error: true
+        data:
+          entry_id: "{{ mqtt_entry }}"
+      - delay: "00:00:30"
+      - wait_template: "{{ switches | select('has_value') | list | count == 4 }}"
+        timeout: "00:01:30"
+        continue_on_timeout: true
+      - if: "{{ wait.completed }}"
+        then:
+          - action: shell_command.mqtt_trust_confirm
+            response_variable: confirmation
+            continue_on_error: true
+          - if: "{{ confirmation is defined and confirmation.returncode == 0 }}"
+            then:
+              - stop: MQTT trust confirmed
+      - action: shell_command.mqtt_trust_restore
+      - action: homeassistant.reload_config_entry
+        data:
+          entry_id: "{{ mqtt_entry }}"
+      - stop: MQTT reload failed and previous CA restored
+        error: true

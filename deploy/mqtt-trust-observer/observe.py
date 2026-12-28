@@ -64,6 +64,14 @@ def public_request():
     return revision, base64.b64decode(request["status"]["certificate"], validate=True)
 
 
+def validity(cert):
+    # Ubuntu 24.04 on the NVR ships cryptography 41.
+    if hasattr(cert, "not_valid_after_utc"):
+        return cert.not_valid_before_utc, cert.not_valid_after_utc
+    return (cert.not_valid_before.replace(tzinfo=timezone.utc),
+            cert.not_valid_after.replace(tzinfo=timezone.utc))
+
+
 def validate(pem, now):
     cert, = x509.load_pem_x509_certificates(pem)
     require(cert.public_bytes(Encoding.PEM).strip() == pem.strip(), "unexpected_content")
@@ -73,17 +81,18 @@ def validate(pem, now):
     key = cert.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
     require(hashlib.sha256(key).hexdigest() == PIN, "unexpected_key")
     cert.verify_directly_issued_by(cert)
-    require(cert.not_valid_before_utc <= now < cert.not_valid_after_utc, "validity")
+    start, end = validity(cert)
+    require(start <= now < end, "validity")
     same = hashlib.sha256(cert.public_bytes(Encoding.DER)).hexdigest() == BASELINE
-    require(same or cert.not_valid_after_utc > EXPIRES, "stale_revision")
-    return "baseline" if same else "renewal_pending", cert.not_valid_after_utc
+    require(same or end > EXPIRES, "stale_revision")
+    return "baseline" if same else "renewal_pending", end
 
 
-def check_broker(pem):
+def check_broker(pem, host=BROKER, port=8883):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.load_verify_locations(cadata=pem.decode("ascii"))
-    with socket.create_connection((BROKER, 8883), timeout=8) as connection:
-        with context.wrap_socket(connection, server_hostname=BROKER) as tls:
+    with socket.create_connection((host, port), timeout=8) as connection:
+        with context.wrap_socket(connection, server_hostname=host) as tls:
             return tls.version()
 
 

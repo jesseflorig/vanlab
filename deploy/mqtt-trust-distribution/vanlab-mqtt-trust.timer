@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the public MQTT issuer in the NVR maintenance window
+
+[Timer]
+OnCalendar=*-*-* 04:15:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

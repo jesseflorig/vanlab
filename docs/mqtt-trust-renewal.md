@@ -80,7 +80,80 @@ trigger immediate reissuance. Prepare clients first. Keep existing broker and
 client leaf lifetimes, and track Frigate's separate client certificate, due
 2027-04-26. Updating trust does not renew that client identity.
 
-## Distribution plan
+## Distribution implementation and rollout gates
+
+The [staged distribution bundle](../deploy/mqtt-trust-distribution/) includes
+the observer. Use that bundle instead of applying both variants. The publisher
+is suspended by default. The feed, client installations and three-year CA
+change are excluded. Obtain deployment approval separately for each stage.
+
+### Publisher
+
+Run these from the repository root after checking the Kubernetes context.
+The new service account reuses the public read role and may get and patch
+only the named public ConfigMap. The observer remains read-only.
+
+```sh
+kubectl apply --dry-run=server -k deploy/mqtt-trust-distribution
+kubectl apply -k deploy/mqtt-trust-distribution
+kubectl -n home-automation create job --from=cronjob/mqtt-trust-publisher mqtt-trust-bootstrap
+kubectl -n home-automation logs job/mqtt-trust-bootstrap
+```
+
+Require a verified baseline on first publish. A different first revision
+requires manual comparison with both clients. Check the result against the
+public CertificateRequest. Repeat with a distinct Job name and expect
+`unchanged`. Recheck both service accounts, including negative checks for
+Secret access, patching other ConfigMaps and changing workloads. A concurrent
+ConfigMap edit must fail the resourceVersion check. The previous CA is retained
+as previous.crt. Keep the CronJob suspended until the end-to-end test passes.
+
+### Home Assistant
+
+Create a separate read-only code mount. Do not let the publisher write to it.
+
+```sh
+kubectl -n home-automation create configmap mqtt-client-tools \
+  --from-file=deploy/mqtt-trust-observer/observe.py \
+  --from-file=deploy/mqtt-trust-distribution/client.py --dry-run=client -o yaml | kubectl apply -f -
+```
+
+Append the two volumes and mounts in home-assistant-values.patch.yaml to the
+Helm values and source template. Reconcile existing template drift first.
+Schedule the pod replacement separately. Before reconfiguring the integration,
+verify the public CA against the inline certificate. Copy the verified baseline
+to /config/mqtt-trust/ca.crt on persistent storage. Select this absolute CA
+file in MQTT, retain hostname verification and check the four switches. Run
+`python3 -I -B /opt/vanlab-mqtt/client.py check` inside the pod.
+
+Install home-assistant-package.yaml locally with the MQTT entry ID substituted
+outside Git. The automation starts disabled on every HA startup during staging.
+Test a manual run with an unchanged baseline first. Confirm a reload and a
+failed reload separately in a test system before removing initial_state.
+Confirmation checks the four switch states, an established broker socket and
+a fresh TLS handshake. A leftover pending marker triggers restoration on the
+next run. Check automation traces for failures. The observer cannot detect
+all client failures.
+
+### NVR
+
+The NVR verified HTTPS to mqtt.fleet1.lan on 30443 using the independent
+fleet1-lan-ca revision 1. Port 443 refused the connection. The optional
+nvr-feed.yaml serves only the public CA. Traefik uses externalTrafficPolicy
+Cluster and may lose the source address. Before enabling the timer, prove
+that an NVR GET succeeds, requests from another VLAN are forbidden, and other
+paths and methods cannot read the file. If source translation prevents access,
+stop and review ingress design. Do not widen the allowlist to cluster nodes.
+
+Stage with `ansible-playbook -i hosts.ini playbooks/nvr/mqtt-trust.yml --check`
+first. The regular run only installs files. Set mqtt_trust_timer_enabled=true
+explicitly for validation at 04:15 NVR local time. Check the service journal.
+An approved systemd override adding --apply to ExecStart is required to
+change trust. Inspect any .rejected marker before retrying that revision.
+On branch 068, preserve the issuer-based Ansible fix when merging branches.
+Do not run the legacy full provisioning role against a refreshed client.
+
+### Operational design
 
 1. Run a daily K3s CronJob with overlap forbidden and a bounded timeout. Use
    a dedicated service account. Grant get on the named Certificate and get
