@@ -1,0 +1,42 @@
+---
+- name: Reserve inotify instances for K3s and host services
+  hosts: cluster
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    k3s_inotify_instances: 1024
+  tasks:
+    - name: Set the per-user instance limit without reloading unrelated sysctls
+      ansible.posix.sysctl:
+        name: fs.inotify.max_user_instances
+        value: "{{ k3s_inotify_instances }}"
+        sysctl_file: /etc/sysctl.d/99-k3s-inotify.conf
+        sysctl_set: true
+        reload: false
+        state: present
+
+    - name: Verify the saved limit, live limit and a fresh root inotify allocation
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/python3
+          - -c
+          - |
+            import ctypes
+            import os
+            import sys
+            from pathlib import Path
+
+            saved = Path("/etc/sysctl.d/99-k3s-inotify.conf").read_text().splitlines()
+            if "fs.inotify.max_user_instances=" + sys.argv[1] not in (line.replace(" ", "") for line in saved):
+                sys.exit("Missing persistent inotify setting")
+            if int(Path("/proc/sys/fs/inotify/max_user_instances").read_text()) != int(sys.argv[1]):
+                sys.exit("Unexpected inotify instance limit")
+            fd = ctypes.CDLL(None, use_errno=True).inotify_init1(0)
+            if fd < 0:
+                sys.exit(os.strerror(ctypes.get_errno()))
+            os.close(fd)
+          - "{{ k3s_inotify_instances }}"
+      changed_when: false
+      when: not ansible_check_mode
