@@ -1,0 +1,48 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: vanlab-root-disk
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: vanlab.root.disk
+      rules:
+        # Keep the instance even when node_uname_info is missing.
+        - record: vanlab:root_disk_available:percent
+          expr: |
+            min by (instance) (
+              100 * node_filesystem_avail_bytes{job="node-exporter",mountpoint="/"}
+              / node_filesystem_size_bytes{job="node-exporter",mountpoint="/"}
+            )
+        - alert: VanlabRootDiskLow
+          expr: |
+            (
+              vanlab:root_disk_available:percent
+              * on (instance) group_left (nodename)
+                max by (instance, nodename) (node_uname_info{job="node-exporter"})
+              or on (instance) vanlab:root_disk_available:percent
+            ) < 25
+          for: 5m
+          labels:
+            namespace: monitoring
+            severity: warning
+          annotations:
+            summary: '{{ or $labels.nodename $labels.instance }} root disk below 25% free ({{ printf "%.1f" $value }}% at last breach)'
+            description: 'Check container images, pod logs and system journals. Kubelet can evict pods below 5% free.'
+        - alert: VanlabRootDiskCritical
+          expr: |
+            (
+              vanlab:root_disk_available:percent
+              * on (instance) group_left (nodename)
+                max by (instance, nodename) (node_uname_info{job="node-exporter"})
+              or on (instance) vanlab:root_disk_available:percent
+            ) < 15
+          for: 1m
+          labels:
+            namespace: monitoring
+            severity: critical
+          annotations:
+            summary: '{{ or $labels.nodename $labels.instance }} root disk below 15% free ({{ printf "%.1f" $value }}% at last breach)'
+            description: 'Check container images, pod logs and system journals. Kubelet can evict pods below 5% free.'

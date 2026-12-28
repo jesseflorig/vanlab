@@ -67,6 +67,9 @@ class PrometheusTest(unittest.TestCase):
     def test_memory_rules(self):
         self.check_rules(ROLE / "files/k3s-memory.yaml", "k3s-memory.test.yml")
 
+    def test_root_disk_rule(self):
+        self.check_rules(ROLE / "files/root-disk.yaml", "root-disk.test.yml")
+
     def test_backup_rule(self):
         rule = ROOT / "manifests/longhorn-backup/prometheus-rules.yaml"
         self.check_rules(rule, "longhorn-backup.test.yml")
