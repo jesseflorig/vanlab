@@ -15,7 +15,12 @@ class MobileTest(unittest.TestCase):
         for name in ('K3sMemoryHigh', 'K3sMemoryGrowing', 'VanlabHostOOMKill', 'VanlabMobileTest',
                      'VanlabRootDiskLow', 'VanlabRootDiskCritical'):
             self.assertTrue(re.fullmatch(match, name))
-        for name in ('Watchdog', 'KubePodNotReady', 'NvrHostDown', 'NodeFilesystemAlmostOutOfSpace'):
+        rules = yaml.safe_load((FILES / 'etcd.yaml').read_text())['spec']['groups'][0]['rules']
+        for rule in rules:
+            if 'alert' in rule:
+                self.assertTrue(re.fullmatch(match, rule['alert']))
+                self.assertEqual(rule['labels']['namespace'], 'monitoring')
+        for name in ('VanlabEtcdUnknown', 'Watchdog', 'KubePodNotReady', 'NvrHostDown', 'NodeFilesystemAlmostOutOfSpace'):
             self.assertFalse(re.fullmatch(match, name))
         self.assertEqual(route['route']['routes'][0]['groupWait'], '0s')
         inhibition, = route['inhibitRules']
