@@ -31,13 +31,18 @@ Rule of thumb: if the cluster can't function or recover without it, it's infrast
 
 ## Development Workflow
 
-This project uses a dual-remote strategy (GitHub + Gitea) with automated PR creation and merging.
+Gitea is authoritative. GitHub is a public copy of main. Review all outgoing commits for sensitive material before merging. Use a branch named `NNN-short-description` from current main.
 
-- **`make pr`** — pushes the current feature branch to both `origin` (GitHub) and `gitea`, then creates PRs on both.
-- **`make merge`** — merges the open PRs on both remotes and runs `make sync`.
-- **`make sync`** — pulls the latest `main` from GitHub, updates local state, and prunes merged branches.
+1. Configure the local `gitea` SSH remote and an HTTPS Git credential helper for gitea.fleet1.lan. The PR commands use Python 3 and curl with trusted TLS.
+2. Run `make pr` to push the current branch and open a Gitea PR. Review and approve it on Gitea.
+3. Run `make merge` from the reviewed commit to merge on Gitea and update local main. If merged through the web UI, run `make sync` in a clean checkout. This fast-forwards from Gitea and leaves branch cleanup separate.
+4. Run `make mirror-check` to compare live main commits. A mismatch or network failure returns a nonzero status.
 
-All work happens on a feature branch named `NNN-short-description`. Never commit directly to `main`.
+### Public mirror worker (proposed, disabled)
+
+GitHub main remains locked between manual updates. No automatic publication is configured. A lock blocks the worker too. Before enabling it, restrict main updates to a dedicated GitHub App and retain separate deletion and force-push protections. Give the worker read-only Gitea SSH access and short-lived GitHub repository contents write access. Pin the Gitea host key and configure HTTPS credentials outside the repository.
+
+Run a reviewed, separately installed copy of `bash /path/to/mirror-main.sh publish` in a dedicated bare repository with Git and Bash. Use one timer instance, retry after outages and alert on failures. The script fetches only Gitea main and verifies fast-forward ancestry before publishing. It never checks out repository code. If histories diverge, stop and inspect GitHub-only commits before any further publication. Verify with `make mirror-check`.
 
 ## First-time Bootstrap
 
