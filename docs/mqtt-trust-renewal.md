@@ -79,6 +79,43 @@ trigger immediate reissuance. Prepare clients first. Keep existing broker and
 client leaf lifetimes, and track Frigate's separate client certificate, due
 2027-04-26. Updating trust does not renew that client identity.
 
+## Revision 4 to 5 transition
+
+On 2026-12-28 the duration change reconciled without immediate issuance.
+Manual renewal issued revision 5, expiring 2029-12-27 21:09:12 UTC. The
+public key stayed the same but the Subject Key Identifier changed. The
+existing broker leaf references the old identifier. Both HA and the NVR
+verified TLS with revision 4 or the ordered pair, and rejected revision 5
+alone. The publisher refused the update. Its public ConfigMap and the
+monitoring baseline stayed on revision 4.
+
+Complete this transition **before 2027-02-14 05:19:15 UTC**. The broker
+leaf's scheduled renewal on March 29 would be too late. The bridge requires
+both CAs to be valid and the exact reviewed fingerprints. Keep the observer
+and expiry warnings active. A new-only TLS probe will fail until cutover.
+
+1. Before any broker change, inventory every TLS consumer, including
+   Node-RED, embedded devices and offline clients. Verify a recovery path
+   for the broker and each client. Do not assume automatic CA updates.
+2. With deployment approval, update observer and publisher code, the HA
+   helper ConfigMap and the targeted NVR helpers. Check the mounted code
+   before running a one-off publisher Job with --bridge replacing --apply.
+   Leave the scheduled command unchanged. Confirm ca.crt contains both
+   roots and previous.crt retains revision 4. The revision field alone
+   cannot distinguish the bridge from a finalized revision 5.
+3. Run HA and NVR updates separately. Verify both files, fresh TLS,
+   recording switches, all feeds and segment processing. Migrate remaining
+   consumers before proceeding. If a client rejects the pair, keep the
+   broker unchanged and inspect its pending and rejected markers.
+4. With separate approval renew mosquitto-tls. Its Secret triggers a broker
+   restart. Verify each hostname and client with revision 5 alone and check
+   reconnects. Stop if any fail. Keep the paired trust during recovery.
+5. Only after verification run a one-off publisher with --finalize.
+   Recheck both clients after they adopt revision 5 alone. Finish before
+   the old root expires. Update the observer baseline and expiry alert
+   only after confirming all installed copies. Retire the temporary bridge
+   code and rerun the observer and normal publisher.
+
 ## Distribution implementation and rollout gates
 
 The [staged distribution bundle](../deploy/mqtt-trust-distribution/) includes

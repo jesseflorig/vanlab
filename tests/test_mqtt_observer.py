@@ -100,6 +100,104 @@ class ObserverTests(unittest.TestCase):
         self.assertEqual(obs.validate(self.baseline, self.now)[0], "baseline")
         self.assertEqual(obs.validate(self.issue(90), self.now)[0], "renewal_pending")
 
+    def test_same_key_different_identifiers_across_broker_renewal(self):
+        name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, obs.NAME)])
+        leaf_key = ec.generate_private_key(ec.SECP256R1())
+
+        def issue(identifier, ca):
+            subject = name if ca else x509.Name([x509.NameAttribute(
+                x509.NameOID.COMMON_NAME, "broker.invalid")])
+            extension = (x509.SubjectKeyIdentifier(identifier) if ca else
+                         x509.AuthorityKeyIdentifier(identifier, None, None))
+            return (x509.CertificateBuilder().subject_name(subject).issuer_name(name)
+                    .serial_number(x509.random_serial_number())
+                    .public_key((self.key if ca else leaf_key).public_key())
+                    .not_valid_before(self.now - timedelta(days=1))
+                    .not_valid_after(self.now + timedelta(days=20))
+                    .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
+                    .add_extension(extension, critical=False)
+                    .sign(self.key, hashes.SHA256()).public_bytes(obs.Encoding.PEM))
+
+        old, new = [issue(i, True) for i in (b"a" * 20, b"b" * 20)]
+        with tempfile.TemporaryDirectory() as temp:
+            roots, leaf = Path(temp) / "roots.pem", Path(temp) / "broker.pem"
+            for identifier, expected in ((b"a" * 20, [True, False, True]),
+                                         (b"b" * 20, [False, True, True])):
+                leaf.write_bytes(issue(identifier, False))
+                for bundle, success in zip((old, new, old + new), expected):
+                    roots.write_bytes(bundle)
+                    result = subprocess.run(["openssl", "verify", "-attime", str(int(self.now.timestamp())),
+                                             "-CAfile", str(roots), str(leaf)], capture_output=True)
+                    self.assertEqual(result.returncode == 0, success, result.stderr)
+
+    def test_bridge_is_exact_and_requires_explicit_finalization(self):
+        new = self.issue(900)
+        pair = self.baseline + new
+        fingerprint = x509.load_pem_x509_certificate(new).fingerprint(hashes.SHA256()).hex()
+        stored = {"metadata": {"resourceVersion": "8"},
+                  "data": {"revision": "4", "ca.crt": self.baseline.decode()}}
+
+        def request(payload=None):
+            if payload:
+                stored["data"].update(payload["data"])
+            return stored
+
+        with patch.object(obs, "REVISION_5", fingerprint), patch.object(publisher, "datetime") as clock, \
+                patch.object(obs, "check_broker") as tls, patch.object(publisher, "request", request), \
+                patch.object(obs, "public_request", return_value=(5, new)):
+            clock.now.return_value = self.now
+            for invalid in (new + self.baseline, pair + new, pair + b"junk",
+                            self.baseline + self.issue(901), self.baseline * 2):
+                with self.assertRaises(ValueError):
+                    obs.bridge_parts(invalid, self.now)
+            with self.assertRaises(ValueError):
+                obs.validate(pair, self.now)
+            tls.side_effect = OSError
+            with self.assertRaises(OSError):
+                publisher.publish(True, "bridge")
+            self.assertEqual(stored["data"]["revision"], "4")
+            tls.side_effect = None
+            self.assertEqual(publisher.publish(True, "bridge"), "published")
+            tls.assert_called_with(pair)
+            self.assertEqual(stored["data"]["previous.crt"], self.baseline.decode())
+            self.assertEqual(publisher.publish(True), "awaiting_finalization")
+            tls.side_effect = OSError
+            with self.assertRaises(OSError):
+                publisher.publish(True, "finalize")
+            tls.assert_called_with(new)
+            self.assertEqual(stored["data"]["ca.crt"], pair.decode())
+            tls.side_effect = None
+            self.assertEqual(publisher.publish(True, "finalize"), "published")
+            self.assertEqual(stored["data"]["ca.crt"], new.decode())
+            self.assertEqual(stored["data"]["previous.crt"], pair.decode())
+
+    def test_bridge_client_rollback_and_cutover(self):
+        new = self.issue(900)
+        pair = self.baseline + new
+        fingerprint = x509.load_pem_x509_certificate(new).fingerprint(hashes.SHA256()).hex()
+        with tempfile.TemporaryDirectory() as temp, patch.object(client, "datetime") as clock, \
+                patch.object(obs, "REVISION_5", fingerprint), patch.object(obs, "check_broker") as tls:
+            clock.now.return_value = self.now
+            path = Path(temp) / "ca.crt"
+            path.write_bytes(self.baseline)
+            trust = client.Trust(path, "example.invalid", 8883)
+            self.assertEqual(trust.stage(pair, True), "staged")
+            self.assertEqual(trust.confirm(), "confirmed")
+            self.assertEqual(trust.stage(pair, True), "unchanged")
+            for invalid in (self.baseline, self.issue(901), pair + new):
+                with self.assertRaises(ValueError):
+                    trust.stage(invalid, True)
+            tls.side_effect = OSError
+            with self.assertRaises(OSError):
+                trust.stage(new, True)
+            self.assertEqual(path.read_bytes(), pair)
+            tls.side_effect = None
+            self.assertEqual(trust.stage(new, True), "staged")
+            self.assertEqual(trust.rollback(), "restored")
+            self.assertEqual(path.read_bytes(), pair)
+            with self.assertRaisesRegex(ValueError, "rejected_revision"):
+                trust.stage(new, True)
+
     def test_publisher_guard_and_optimistic_patch(self):
         stored = {"metadata": {"resourceVersion": "7"}, "data": {"ca.crt": self.baseline.decode()}}
         with patch.object(publisher, "datetime") as clock, patch.object(obs, "check_broker"), \

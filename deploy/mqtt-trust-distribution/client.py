@@ -35,13 +35,21 @@ class Trust:
     def stage(self, pem, apply=False):
         observe.require(not self.pending.exists(), "unfinished_change")
         now = datetime.now(timezone.utc)
-        _, expiry = observe.validate(pem, now)
-        observe.check_broker(pem, self.host, self.port)
         old = self.path.read_bytes()
+        if len(observe.x509.load_pem_x509_certificates(pem)) > 1:
+            first, _ = observe.bridge_parts(pem, now)
+            observe.require(old == pem or old.strip() == first.strip(), "unexpected_predecessor")
+        else:
+            _, expiry = observe.validate(pem, now)
+            previous = observe.x509.load_pem_x509_certificates(old)
+            if len(previous) > 1:
+                _, second = observe.bridge_parts(old, now)
+                observe.require(pem == second, "unexpected_final_certificate")
+            elif old.strip() != pem.strip():
+                observe.require(expiry > observe.validity(previous[0])[1], "downgrade")
+        observe.check_broker(pem, self.host, self.port)
         if old.strip() == pem.strip():
             return "unchanged"
-        previous = observe.x509.load_pem_x509_certificate(old)
-        observe.require(expiry > observe.validity(previous)[1], "downgrade")
         digest = sha256(pem.strip()).hexdigest().encode()
         observe.require(not self.rejected.exists() or self.rejected.read_bytes() != digest,
                         "rejected_revision")

@@ -20,6 +20,7 @@ PIN = "b48978ced7aab300fdc382ace62efd1d4763401dde5825271a0e0119e12c48d1"
 # Both clients were compared with this public revision on 2026-12-28.
 BASELINE = "ade9897da430b1d81ebe0894a686f0048007ffcb88052e6ee2b7c5fcf4ce3e79"
 EXPIRES = datetime(2027, 2, 14, 5, 19, 15, tzinfo=timezone.utc)
+REVISION_5 = "d34e4bd2b62e3cd7377f25c0df31aca940912ae35d88cd44a3b955136b674693"
 
 
 def require(condition, code):
@@ -86,6 +87,18 @@ def validate(pem, now):
     same = hashlib.sha256(cert.public_bytes(Encoding.DER)).hexdigest() == BASELINE
     require(same or end > EXPIRES, "stale_revision")
     return "baseline" if same else "renewal_pending", end
+
+
+def bridge_parts(pem, now):
+    """Only the ordered, canonical revision 4 + 5 pair is admissible."""
+    old, new = x509.load_pem_x509_certificates(pem)
+    first, second = old.public_bytes(Encoding.PEM), new.public_bytes(Encoding.PEM)
+    require(pem == first + second, "unexpected_content")
+    require(validate(first, now)[0] == "baseline", "unexpected_predecessor")
+    require(validate(second, now)[0] == "renewal_pending" and
+            hashlib.sha256(new.public_bytes(Encoding.DER)).hexdigest() == REVISION_5,
+            "unexpected_successor")
+    return first, second
 
 
 def check_broker(pem, host=BROKER, port=8883):
