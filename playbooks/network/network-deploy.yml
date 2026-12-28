@@ -208,6 +208,49 @@
         ipprotocol: inet
         source_net: "10.1.60.0/24"
         description: "vlan60-internet"
+    iot_rules:
+      # VLAN30 — IoT devices (10.1.30.0/24): DNS, time and the MQTT broker only.
+      # OPNsense adds its own DHCP rules, which are evaluated before these.
+      # The final block also overrides rules made in the OPNsense web UI,
+      # because those are evaluated after the rules managed here.
+      - seq: 320
+        action: pass
+        interface: opt3
+        direction: in
+        ipprotocol: inet
+        protocol: TCP/UDP
+        source_net: "10.1.30.0/24"
+        destination_net: "10.1.30.1"
+        destination_port: "53"
+        description: "vlan30-dns"
+      - seq: 321
+        action: pass
+        interface: opt3
+        direction: in
+        ipprotocol: inet
+        protocol: UDP
+        source_net: "10.1.30.0/24"
+        destination_net: "10.1.30.1"
+        destination_port: "123"
+        description: "vlan30-ntp"
+      - seq: 322
+        action: pass
+        interface: opt3
+        direction: in
+        ipprotocol: inet
+        protocol: TCP
+        source_net: "10.1.30.0/24"
+        destination_net: "10.1.20.11"
+        destination_port: "30883"
+        description: "vlan30-traefik-mqtts"
+      - seq: 323
+        action: block
+        interface: opt3
+        direction: in
+        ipprotocol: inet
+        source_net: any
+        destination_net: any
+        description: "vlan30-block-all"
   module_defaults:
     group/oxlorg.opnsense.all:
       firewall: "{{ opnsense_firewall }}"
@@ -304,7 +347,7 @@
       loop_control:
         label: "{{ item.description }}"
 
-    - name: Apply WiFi firewall rules
+    - name: Apply WiFi and IoT firewall rules
       ansible.builtin.uri:
         url: >-
           {{ opnsense_api_base }}/firewall/filter/{{
@@ -333,8 +376,11 @@
         return_content: true
         status_code: [200]
       register: wifi_rule_result
-      changed_when: wifi_rule_result.json.result in ['saved', 'added']
-      loop: "{{ wifi_rules }}"
+      # The API answers 200 even when it rejects a rule. Stop before the apply
+      # step so a partly saved rule set never goes live.
+      failed_when: (wifi_rule_result.json | default({})).result | default('') not in ['saved', 'added']
+      changed_when: (wifi_rule_result.json | default({})).result | default('') in ['saved', 'added']
+      loop: "{{ wifi_rules + iot_rules }}"
       loop_control:
         label: "{{ item.description }}"
 

@@ -68,6 +68,35 @@ Internal `.lan` services are served by Traefik using the `fleet1-lan-wildcard-tl
 | LAN | 10.1.1.0/24 | Management / router |
 | VLAN10 | 10.1.10.0/24 | Edge + NVR hosts |
 | VLAN20 | 10.1.20.0/24 | K3s cluster nodes |
+| VLAN30 | 10.1.30.0/24 | IoT devices |
 | VLAN40 | 10.1.40.0/24 | IoT cameras |
 | VLAN50 | 10.1.50.0/24 | Trusted WiFi (fleet1 SSID) |
 | VLAN60 | 10.1.60.0/24 | Guest WiFi (fleet1-guest SSID) |
+
+### IoT devices (VLAN30)
+
+`iot_rules` in `network-deploy.yml` allows VLAN30 to reach only:
+
+- DNS and NTP on the gateway, `10.1.30.1`
+- The MQTT broker at `10.1.20.11:30883` (`mqtt.fleet1.lan`)
+
+Everything else is blocked, including the internet and all other VLANs. OPNsense adds its own rules for DHCP. VLAN30 has no redirect from 8883, so devices must connect to port 30883. Other VLANs can still open connections to IoT devices where their own rules allow it.
+
+## Switch Ports
+
+The switches are configured in their web UIs, not by Ansible. This table is the intended layout. Check it against each switch before changing a port.
+
+| Port | sw-poe-1 (10.1.1.11) | sw-poe-2 (10.1.1.12) | sw-poe-3 (10.1.1.13) |
+|------|----------------------|----------------------|----------------------|
+| 1–4 | IoT, untagged VLAN30 | IoT, untagged VLAN30 | Cameras, untagged VLAN40 |
+| 5 | node1, untagged VLAN20 | node3, untagged VLAN20 | node5, untagged VLAN20 |
+| 6 | node2, untagged VLAN20 | node4, untagged VLAN20 | node6, untagged VLAN20 |
+| 7 | WiFi AP: untagged LAN, tagged VLAN50 and VLAN60 | edge, untagged VLAN10 | Unused |
+| 8 | Uplink to sw-main | Uplink to sw-main | Uplink to sw-main |
+
+For an IoT port to work, VLAN30 must be:
+
+1. Untagged on the device port, with the port's PVID set to 30.
+2. Tagged on port 8 of that PoE switch.
+3. Tagged on the matching sw-main port (6 for sw-poe-1, 7 for sw-poe-2).
+4. Tagged on sw-main ports 1–2, the link to OPNsense.
