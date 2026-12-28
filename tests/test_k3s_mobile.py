@@ -12,11 +12,16 @@ class MobileTest(unittest.TestCase):
         import re
         route = yaml.safe_load((FILES / 'k3s-mobile-route.yaml').read_text())['spec']
         match = route['route']['matchers'][0]['value']
-        for name in ('K3sMemoryHigh', 'K3sMemoryGrowing', 'VanlabHostOOMKill', 'VanlabMobileTest'):
+        for name in ('K3sMemoryHigh', 'K3sMemoryGrowing', 'VanlabHostOOMKill', 'VanlabMobileTest',
+                     'VanlabRootDiskLow', 'VanlabRootDiskCritical'):
             self.assertTrue(re.fullmatch(match, name))
-        for name in ('Watchdog', 'KubePodNotReady', 'NvrHostDown'):
+        for name in ('Watchdog', 'KubePodNotReady', 'NvrHostDown', 'NodeFilesystemAlmostOutOfSpace'):
             self.assertFalse(re.fullmatch(match, name))
         self.assertEqual(route['route']['routes'][0]['groupWait'], '0s')
+        inhibition, = route['inhibitRules']
+        self.assertEqual(inhibition['equal'], ['instance'])
+        self.assertEqual(inhibition['sourceMatch'][0]['value'], 'VanlabRootDiskCritical')
+        self.assertEqual(inhibition['targetMatch'][0]['value'], 'VanlabRootDiskLow')
         self.assertTrue(route['receivers'][0]['webhookConfigs'][0]['sendResolved'])
 
     def test_grouped_and_resolved(self):

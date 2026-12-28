@@ -16,7 +16,7 @@ spec:
     matchers:
       - name: alertname
         matchType: '=~'
-        value: 'K3sMemoryHigh|K3sMemoryGrowing|VanlabHostOOMKill|VanlabMobileTest'
+        value: 'K3sMemoryHigh|K3sMemoryGrowing|VanlabHostOOMKill|VanlabRootDiskLow|VanlabRootDiskCritical|VanlabMobileTest'
     routes:
       - receiver: mobile
         groupBy: [alertname, instance]
@@ -27,6 +27,13 @@ spec:
           - name: severity
             value: critical
             matchType: '='
+  # The default severity inhibition groups by namespace and alert name across nodes.
+  inhibitRules:
+    - sourceMatch:
+        - {name: alertname, matchType: '=', value: VanlabRootDiskCritical}
+      targetMatch:
+        - {name: alertname, matchType: '=', value: VanlabRootDiskLow}
+      equal: [instance]
   receivers:
     - name: mobile
       webhookConfigs:

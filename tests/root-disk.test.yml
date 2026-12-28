@@ -1,0 +1,45 @@
+rule_files: [rules.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="a",mountpoint="/"}'
+        values: '100x11'
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="a",mountpoint="/"}'
+        values: '25 24 24 24 24 24 24 15 14 14 25 25'
+      - series: 'node_uname_info{job="node-exporter",instance="a",nodename="node6"}'
+        values: '1x11'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="b",mountpoint="/mnt/nvme"}'
+        values: '100x11'
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="b",mountpoint="/mnt/nvme"}'
+        values: '1x11'
+      - series: 'node_filesystem_size_bytes{job="node-exporter",instance="c",mountpoint="/"}'
+        values: '200x11'
+      - series: 'node_filesystem_avail_bytes{job="node-exporter",instance="c",mountpoint="/"}'
+        values: '28x1 60x9'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: VanlabRootDiskLow, exp_alerts: []}
+      - {eval_time: 8m, alertname: VanlabRootDiskCritical, exp_alerts: []}
+      - eval_time: 6m
+        alertname: VanlabRootDiskLow
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: warning, instance: a, nodename: node6}
+            exp_annotations:
+              summary: 'node6 root disk below 25% free (24.0% at last breach)'
+              description: &detail 'Check container images, pod logs and system journals. Kubelet can evict pods below 5% free.'
+      - eval_time: 9m
+        alertname: VanlabRootDiskCritical
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: critical, instance: a, nodename: node6}
+            exp_annotations:
+              summary: 'node6 root disk below 15% free (14.0% at last breach)'
+              description: *detail
+      - eval_time: 1m
+        alertname: VanlabRootDiskCritical
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: critical, instance: c}
+            exp_annotations:
+              summary: 'c root disk below 15% free (14.0% at last breach)'
+              description: *detail
+      - {eval_time: 10m, alertname: VanlabRootDiskLow, exp_alerts: []}
+      - {eval_time: 10m, alertname: VanlabRootDiskCritical, exp_alerts: []}
