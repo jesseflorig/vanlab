@@ -1,0 +1,12 @@
+---
+- name: Upgrade only the existing cert-manager release by one minor version
+  hosts: node3
+  become: true
+  gather_facts: false
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  tasks:
+    - name: Run one explicitly selected stage
+      ansible.builtin.import_role:
+        name: cert-manager
+        tasks_from: upgrade

@@ -28,6 +28,7 @@ spec:
   commonName: home-automation-ca
   secretName: home-automation-ca-secret
   privateKey:
+    rotationPolicy: Never
     algorithm: RSA
     size: 4096
   issuerRef:
