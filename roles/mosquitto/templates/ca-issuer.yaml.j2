@@ -16,6 +16,8 @@ metadata:
   namespace: cert-manager
 spec:
   isCA: true
+  duration: 26280h
+  renewBefore: 2160h
   commonName: home-automation-ca
   secretName: home-automation-ca-secret
   privateKey:
