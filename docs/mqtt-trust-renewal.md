@@ -1,7 +1,8 @@
 # Always-on MQTT trust renewal
 
-Observation deployed on 2026-12-28. Certificate distribution and the lifetime
-change are proposals. The observer cannot update clients or restart services.
+Observation, scheduled distribution and the three-year issuer policy were
+deployed on 2026-12-28. Publication of revision 5 is blocked on broker TLS.
+The observer cannot update clients or restart services.
 
 ## Running the observer
 
@@ -78,6 +79,64 @@ The issuer policy keeps the current signing key and sets 26280h (three years) wi
 trigger immediate reissuance. Prepare clients first. Keep existing broker and
 client leaf lifetimes, and track Frigate's separate client certificate, due
 2027-04-26. Updating trust does not renew that client identity.
+
+## Revision 4 to 5 transition
+
+On 2026-12-28 the duration change reconciled without immediate issuance.
+Manual renewal issued revision 5, expiring 2029-12-27 21:09:12 UTC. The
+public key stayed the same but the Subject Key Identifier changed. The
+existing broker leaf references the old identifier. Both HA and the NVR
+verified TLS with revision 4 or the ordered pair, and rejected revision 5
+alone. The publisher refused the update. Its public ConfigMap and the
+monitoring baseline stayed on revision 4.
+
+Complete this transition **before 2027-02-14 05:19:15 UTC**. The broker
+leaf's scheduled renewal on March 29 would be too late. The bridge requires
+both CAs to be valid and the exact reviewed fingerprints. Keep the observer
+and expiry warnings active. A new-only TLS probe will fail until cutover.
+
+1. Before any broker change, inventory every TLS consumer, including
+   Node-RED, embedded devices and offline clients. Verify a recovery path
+   for the broker and each client. Do not assume automatic CA updates.
+2. With deployment approval, update observer and publisher code, the HA
+   helper ConfigMap and the targeted NVR helpers. Check the mounted code
+   before running a one-off publisher Job with --bridge replacing --apply.
+   Leave the scheduled command unchanged. Confirm ca.crt contains both
+   roots and previous.crt retains revision 4. The revision field alone
+   cannot distinguish the bridge from a finalized revision 5.
+3. Check Node-RED after its automatic restart on publication. Run HA and
+   NVR updates separately. Verify all three files, fresh TLS,
+   recording switches, all feeds and segment processing. Migrate remaining
+   consumers before proceeding. If a client rejects the pair, keep the
+   broker unchanged and inspect its pending and rejected markers.
+4. With separate approval renew mosquitto-tls. Its Secret triggers a broker
+   restart. Verify each hostname and client with revision 5 alone and check
+   reconnects. Stop if any fail. Keep the paired trust during recovery.
+5. Only after verification run a one-off publisher with --finalize.
+   Recheck all three clients after they adopt revision 5 alone. Finish before
+   the old root expires. Update the observer baseline and expiry alert
+   only after confirming all installed copies. Retire the temporary bridge
+   code and rerun the observer and normal publisher.
+
+### Node-RED recovery and verification
+
+The enabled MQTT flow used an expired July 2026 CA from the client Secret.
+Strict TLS from Node-RED passed with revision 4 and the paired roots but
+failed with revision 5 alone. Before deploying the Node-RED values, confirm
+mqtt-trust-public contains a working ca.crt. The projected mount requires
+that key and preserves the existing client certificate and key paths.
+No flow edits or credential changes are required to replace the CA.
+
+Recover Node-RED on revision 4 before publishing the pair. The Recreate
+strategy briefly stops all flows. The named ConfigMap watch requests a
+restart on each publication because the MQTT connection caches TLS options.
+Check that exactly one new pod becomes ready, that the mounted ca.crt matches
+the published bytes, and that Mosquitto accepts a persistent Node-RED session.
+Check for recurring reconnect errors after several retry intervals. Repeat
+after bridge publication and finalization. A successful TLS probe alone
+does not verify MQTT authentication. If a restart or reconnect fails, stop
+the cutover and retain the last working trust bundle. Reverting to the
+original Secret mount would restore the expired CA.
 
 ## Distribution implementation and rollout gates
 

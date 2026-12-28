@@ -28,16 +28,30 @@ def request(patch=None):
         api.close()
 
 
-def publish(apply=False):
+def publish(apply=False, mode="normal"):
     revision, pem = observe.public_request()
     now = datetime.now(timezone.utc)
     state, expiry = observe.validate(pem, now)
-    observe.check_broker(pem)
+    observe.require(mode in ("normal", "bridge", "finalize"), "unknown_mode")
+    if mode != "bridge":
+        observe.check_broker(pem)
     stored = request()
     current = stored.get("data", {}).get("ca.crt", "")
-    if current.strip() == pem.decode("ascii").strip():
+    if mode == "bridge":
+        observe.require(revision == 5 and stored["data"]["revision"] == "4", "wrong_revision")
+        pem = current.encode() + pem
+        observe.bridge_parts(pem, now)
+        observe.check_broker(pem)
+    elif current and len(observe.x509.load_pem_x509_certificates(current.encode())) > 1:
+        _, second = observe.bridge_parts(current.encode(), now)
+        observe.require(revision == 5 and pem == second, "unexpected_final_certificate")
+        if mode == "normal":
+            return "awaiting_finalization"
+    elif mode == "finalize":
+        raise ValueError("missing_bridge")
+    elif current.strip() == pem.decode("ascii").strip():
         return "unchanged"
-    if current:
+    elif current:
         previous = observe.x509.load_pem_x509_certificate(current.encode())
         observe.require(expiry > observe.validity(previous)[1], "downgrade")
     else:
@@ -55,7 +69,9 @@ def publish(apply=False):
 
 if __name__ == "__main__":
     try:
-        print(publish(sys.argv[1:] == ["--apply"]))
+        modes = {(): (False, "normal"), ("--apply",): (True, "normal"),
+                 ("--bridge",): (True, "bridge"), ("--finalize",): (True, "finalize")}
+        print(publish(*modes[tuple(sys.argv[1:])]))
     except Exception as error:
         print("publication failed", type(error).__name__)
         sys.exit(1)
