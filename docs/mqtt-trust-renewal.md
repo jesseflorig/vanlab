@@ -1,7 +1,8 @@
 # Always-on MQTT trust renewal
 
 Observation, scheduled distribution and the three-year issuer policy were
-deployed on 2026-12-28. Publication of revision 5 is blocked on broker TLS.
+deployed on 2026-12-28. The broker serves a revision 5 leaf. Home Assistant,
+Node-RED and Frigate use revision 5 alone for active broker trust.
 The observer cannot update clients or restart services.
 
 ## Running the observer
@@ -20,14 +21,14 @@ kubectl -n home-automation get jobs --sort-by=.metadata.creationTimestamp
 kubectl -n home-automation logs job/<job-name>
 ```
 
-The one-time verification Job was `mqtt-trust-observer-check-1`. Both clients
-were independently compared to revision 4 before deployment. The scheduled job
-compares the public request to that **fixed baseline**, not to live client files.
+The initial verification Job was `mqtt-trust-observer-check-1`. The scheduled
+job compares the public request to a **fixed baseline**. Verify installed
+files separately on Home Assistant, Node-RED and Frigate.
 It checks broker TLS, without authenticating to MQTT or publishing messages.
 
-- `baseline` means the validated issuer still matches revision 4.
+- `baseline` means the validated issuer still matches revision 5.
 - `renewal_pending` means a newer expiry with the same key passed validation.
-  This is a successful observation. Review and refresh both clients before the
+  This is a successful observation. Review and refresh all three clients before the
   baseline expiry, verify the installed copies and update the baseline digest
   and expiry in observe.py and the matching epoch in alerts.yaml. Rebuild
   and apply both the bundle and the rules after review.
@@ -85,15 +86,34 @@ client leaf lifetimes, and track Frigate's separate client certificate, due
 On 2026-12-28 the duration change reconciled without immediate issuance.
 Manual renewal issued revision 5, expiring 2029-12-27 21:09:12 UTC. The
 public key stayed the same but the Subject Key Identifier changed. The
-existing broker leaf references the old identifier. Both HA and the NVR
+previous broker leaf referenced the old identifier. Both HA and the NVR
 verified TLS with revision 4 or the ordered pair, and rejected revision 5
-alone. The publisher refused the update. Its public ConfigMap and the
-monitoring baseline stayed on revision 4.
+alone. The publisher Job `mqtt-trust-revision-5` started at 21:09:31 UTC
+on December 28. Both attempts failed with SSLCertVerificationError before
+publication. Its public ConfigMap and the monitoring baseline stayed on
+revision 4. The subsequent `mqtt-trust-bridge-4-5` Job successfully
+published the paired roots before broker renewal.
 
-Complete this transition **before 2027-02-14 05:19:15 UTC**. The broker
-leaf's scheduled renewal on March 29 would be too late. The bridge requires
-both CAs to be valid and the exact reviewed fingerprints. Keep the observer
-and expiry warnings active. A new-only TLS probe will fail until cutover.
+On 2026-12-28 the operator confirmed that no IoT devices had been
+provisioned. There were no offline devices to migrate. Home Assistant,
+Node-RED and Frigate were the complete MQTT client inventory. Provision
+future devices with the current verified CA, not the retired revision 4.
+
+The transition completed on 2026-12-28. The renewed Mosquitto certificate expires
+2027-12-28 21:33:53 UTC. All three clients reauthenticated after the broker
+restart. In-memory TLS checks using revision 5 alone passed on all three
+clients and covered every DNS name in the server certificate.
+
+The `mqtt-trust-finalize-5` Job published revision 5 alone and retained
+the paired roots in previous.crt. All three active files matched the issued
+CA. The broker accepted all three connections, and each camera produced
+fresh recording segments. The monitoring baseline is 2029-12-27 21:09:12 UTC.
+
+### Historical cutover sequence
+
+The revision 4 to 5 bridge is disabled. Do not replay its one-off commands
+for future renewals. If another issuer identifier changes, review the new
+certificates and client inventory before designing the transition.
 
 1. Before any broker change, inventory every TLS consumer, including
    Node-RED, embedded devices and offline clients. Verify a recovery path
@@ -127,7 +147,7 @@ mqtt-trust-public contains a working ca.crt. The projected mount requires
 that key and preserves the existing client certificate and key paths.
 No flow edits or credential changes are required to replace the CA.
 
-Recover Node-RED on revision 4 before publishing the pair. The Recreate
+Node-RED recovered on revision 4 before publication of the pair. The Recreate
 strategy briefly stops all flows. The named ConfigMap watch requests a
 restart on each publication because the MQTT connection caches TLS options.
 Check that exactly one new pod becomes ready, that the mounted ca.crt matches
@@ -159,7 +179,7 @@ kubectl -n home-automation logs job/mqtt-trust-bootstrap
 ```
 
 Require a verified baseline on first publish. A different first revision
-requires manual comparison with both clients. Check the result against the
+requires manual comparison with all three clients. Check the result against the
 public CertificateRequest. Repeat with a distinct Job name and expect
 `unchanged`. Recheck both service accounts, including negative checks for
 Secret access, patching other ConfigMaps and changing workloads. A concurrent
@@ -237,7 +257,7 @@ explicitly for validation at 04:15 NVR local time. Check the service journal.
 Set mqtt_trust_apply_enabled=true on the targeted playbook only after
 approval. Set it to false to return to validation. Omitting it preserves the
 existing mode. Inspect any .rejected marker before retrying that revision.
-After both clients are ready, apply `kubectl apply -k deploy/mqtt-trust-enabled`
+After all three clients are ready, apply `kubectl apply -k deploy/mqtt-trust-enabled`
 to enable daily publishing. Reapply the base mqtt-trust-distribution to
 suspend publication. Suspension does not withdraw an already published CA.
 On branch 068, preserve the issuer-based Ansible fix when merging branches.
@@ -278,12 +298,11 @@ Do not run the legacy full provisioning role against a refreshed client.
 
 - Test identical, malformed, stale, wrong-key and renewed certificates with
   fixtures. Prove read-only privileges using Kubernetes authorization checks.
-- Run in observation mode and compare both installed copies with the issuer.
+- Run in observation mode and compare all three installed copies with the issuer.
   Track last successful poll and effective expiry per client. Alert after
   48 hours without a successful check, on a rejected revision and at 30 and
   7 days left. Reconcile the separate 068 NVR 21-day warning before rollout.
 - Test Home Assistant reload and NVR rollback separately. Confirm all four
   recording switches and camera feeds. Never require motion on a quiet camera.
 - Approve any new image, network rule, service account permissions, live
-  reloads and CA lifetime change before rollout. If rollout slips past
-  January 15, refresh both clients from the renewed public CA before February 14.
+  reloads and CA lifetime change before rollout.

@@ -10,9 +10,9 @@ spec:
     - name: vanlab.mqtt.trust
       interval: 1m
       rules:
-        # Match EXPIRES in observe.py. Advance only after verifying both client copies.
+        # Match EXPIRES in observe.py. Advance only after verifying all three client copies.
         - record: vanlab:mqtt_trust_baseline_expiry_seconds
-          expr: vector(1802582355)
+          expr: vector(1893100152)
         - record: vanlab:mqtt_trust_last_success_seconds
           expr: |
             max(kube_cronjob_status_last_successful_time{namespace="home-automation",cronjob="mqtt-trust-observer"} > 0)
@@ -54,10 +54,10 @@ spec:
           for: 10m
           labels: {namespace: monitoring, severity: warning}
           annotations:
-            summary: 'MQTT issuer renewed or client trust expires within 30 days. Check Frigate and Home Assistant.'
+            summary: 'MQTT issuer renewed or client trust expires within 30 days. Check Frigate, Home Assistant and Node-RED.'
         - alert: VanlabMqttTrustCritical
           expr: vanlab:mqtt_trust_baseline_expiry_seconds - time() <= 7 * 86400
           for: 10m
           labels: {namespace: monitoring, severity: critical}
           annotations:
-            summary: 'MQTT client trust baseline expires within 7 days or has expired. Verify both clients now.'
+            summary: 'MQTT client trust baseline expires within 7 days or has expired. Verify all three clients now.'
