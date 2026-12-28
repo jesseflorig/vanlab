@@ -5,9 +5,14 @@ alloy:
       // Grafana Alloy configuration for Vanlab K3s cluster log shipping.
       // Ships pod container logs and journald system logs to Loki.
 
-      // Discover all pods running in the cluster
+      // The Helm chart sets HOSTNAME from spec.nodeName on each DaemonSet pod.
       discovery.kubernetes "pods" {
         role = "pod"
+
+        selectors {
+          role  = "pod"
+          field = "spec.nodeName=" + sys.env("HOSTNAME")
+        }
       }
 
       // Relabel discovered pod targets to add useful metadata labels
