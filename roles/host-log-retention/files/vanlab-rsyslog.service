@@ -1,0 +1,13 @@
+[Unit]
+Description=Check rsyslog sizes between daily logrotate runs
+RequiresMountsFor=/var/log
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/logrotate --wait-for-state-lock /etc/logrotate.d/rsyslog
+Nice=19
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true

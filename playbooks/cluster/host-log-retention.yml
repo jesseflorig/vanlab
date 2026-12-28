@@ -1,0 +1,9 @@
+---
+- name: Bound local logs on K3s nodes
+  hosts: cluster
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - host-log-retention

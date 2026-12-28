@@ -1,0 +1,83 @@
+---
+- name: Verify current host logging services
+  ansible.builtin.command: systemctl is-active {{ item }}
+  loop:
+    - systemd-journald.service
+    - rsyslog.service
+    - logrotate.timer
+  check_mode: false
+  changed_when: false
+
+- name: Preserve original policy outside the logrotate include directory
+  ansible.builtin.copy:
+    remote_src: true
+    src: /etc/logrotate.d/rsyslog
+    dest: /var/backups/vanlab-rsyslog.original
+    mode: preserve
+    force: false
+
+- name: Keep weekly rotation and rotate busy logs early
+  ansible.builtin.copy:
+    src: rsyslog
+    dest: /etc/logrotate.d/rsyslog
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/logrotate --debug --state /dev/null %s
+
+- name: Verify global logrotate configuration
+  ansible.builtin.command: /usr/sbin/logrotate --debug /etc/logrotate.conf
+  changed_when: false
+  check_mode: false
+
+- name: Install the rsyslog-only size check
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - vanlab-rsyslog.service
+    - vanlab-rsyslog.timer
+  register: rotation_units
+
+- name: Enable frequent checks without changing the daily system timer
+  ansible.builtin.systemd_service:
+    name: vanlab-rsyslog.timer
+    daemon_reload: "{{ rotation_units.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if rotation_units.changed else 'started' }}"
+  when: not ansible_check_mode or not rotation_units.changed
+
+- name: Create journal configuration directory
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Limit persistent and volatile journal storage
+  ansible.builtin.copy:
+    src: 90-vanlab.conf
+    dest: /etc/systemd/journald.conf.d/90-vanlab.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: journal_policy
+
+- name: Activate new limits without stopping the journal socket
+  ansible.builtin.systemd_service:
+    name: systemd-journald.service
+    state: restarted
+  when: journal_policy.changed and not ansible_check_mode
+
+- name: Check active logging and timer after configuration
+  ansible.builtin.command: systemctl is-active {{ item }}
+  loop:
+    - systemd-journald.service
+    - rsyslog.service
+    - vanlab-rsyslog.timer
+  changed_when: false
+  when: not ansible_check_mode
