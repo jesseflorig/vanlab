@@ -128,13 +128,23 @@ to /config/mqtt-trust/ca.crt on persistent storage. Select this absolute CA
 file in MQTT, retain hostname verification and check the four switches. Run
 `python3 -I -B /opt/vanlab-mqtt/client.py check` inside the pod.
 
-Install home-assistant-package.yaml locally with the MQTT entry ID substituted
-outside Git. The automation starts disabled on every HA startup during staging.
-Test a manual run with an unchanged baseline first. Confirm a reload and a
-failed reload separately in a test system before removing initial_state.
+The config-extra package loads an optional private directory on the PVC.
+From deploy/mqtt-trust-distribution, validate the single file-backed entry
+without exporting its ID. After activation approval, repeat with --install
+after the quoted script argument and reload HA packages by restarting HA.
+
+```sh
+kubectl -n home-automation exec -i home-assistant-0 -c home-assistant -- \
+  python3 -I -B -c "$(cat install-package.py)" < home-assistant-package.yaml
+```
+
+The installer removes the staging disable flag and refuses to overwrite a
+different package. Disable the automation through HA to suspend it. Test
+an unchanged baseline first and exercise success and rollback separately.
 Confirmation checks the four switch states, an established broker socket and
 a fresh TLS handshake. A leftover pending marker triggers restoration on the
-next run. Check automation traces for failures. The observer cannot detect
+next run. Check HA logs for failures. Traces are disabled to keep the entry
+ID private. The observer cannot detect
 all client failures.
 
 ### NVR
@@ -166,8 +176,12 @@ Use an isolated temporary copy to test restoration of an interrupted update.
 Run the verifier without --apply and require an unchanged result.
 Set mqtt_trust_timer_enabled=true
 explicitly for validation at 04:15 NVR local time. Check the service journal.
-An approved systemd override adding --apply to ExecStart is required to
-change trust. Inspect any .rejected marker before retrying that revision.
+Set mqtt_trust_apply_enabled=true on the targeted playbook only after
+approval. Set it to false to return to validation. Omitting it preserves the
+existing mode. Inspect any .rejected marker before retrying that revision.
+After both clients are ready, apply `kubectl apply -k deploy/mqtt-trust-enabled`
+to enable daily publishing. Reapply the base mqtt-trust-distribution to
+suspend publication. Suspension does not withdraw an already published CA.
 On branch 068, preserve the issuer-based Ansible fix when merging branches.
 Do not run the legacy full provisioning role against a refreshed client.
 

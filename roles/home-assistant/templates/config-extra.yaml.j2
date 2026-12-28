@@ -8,6 +8,8 @@ metadata:
   name: home-assistant-config-extra
   namespace: {{ ha_namespace }}
 data:
+  mqtt_trust.yaml: |
+    !include_dir_merge_named /config/mqtt-trust/packages
   http.yaml: |
     # Trust the K3s pod CIDR so HA correctly reads client IPs from Traefik.
     http:

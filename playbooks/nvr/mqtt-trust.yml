@@ -162,6 +162,15 @@
         - {src: vanlab-mqtt-trust.service, dest: /etc/systemd/system/vanlab-mqtt-trust.service}
         - {src: vanlab-mqtt-trust.timer, dest: /etc/systemd/system/vanlab-mqtt-trust.timer}
 
+    - name: Set renewal mode only on explicit request
+      ansible.builtin.copy:
+        content: "RENEWAL_MODE={{ '--apply' if mqtt_trust_apply_enabled | bool else '' }}\n"
+        dest: /etc/vanlab-mqtt/renewal.conf
+        owner: root
+        group: root
+        mode: "0644"
+      when: mqtt_trust_apply_enabled is defined
+
     - name: Enable scheduled validation only after explicit opt-in
       ansible.builtin.systemd_service:
         name: vanlab-mqtt-trust.timer

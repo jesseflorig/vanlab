@@ -130,6 +130,31 @@ class ObserverTests(unittest.TestCase):
                 publisher.publish(True)
             request.assert_not_called()
 
+    def test_publisher_opt_in_changes_only_schedule_activation(self):
+        def resources(name):
+            data = subprocess.check_output(["kubectl", "kustomize", str(ROOT.parent / name)])
+            return list(yaml.safe_load_all(data))
+        base = resources("mqtt-trust-distribution")
+        job, = [r for r in base if r["metadata"]["name"] == "mqtt-trust-publisher" and r["kind"] == "CronJob"]
+        self.assertTrue(job["spec"]["suspend"])
+        job["spec"]["suspend"] = False
+        self.assertEqual(base, resources("mqtt-trust-enabled"))
+
+    def test_private_ha_activation(self):
+        root = ROOT.parent / "mqtt-trust-distribution"
+        spec = spec_from_file_location("installer", root / "install-package.py")
+        installer = module_from_spec(spec)
+        spec.loader.exec_module(installer)
+        source = (root / "home-assistant-package.yaml").read_text()
+        entry = dict(domain="mqtt", entry_id="fixture", data=dict(certificate_file="/config/mqtt-trust/ca.crt"))
+        for entries in ([], [entry, entry], [dict(entry, data={})]):
+            with self.assertRaises(ValueError):
+                installer.render(source, entries)
+        action, = yaml.safe_load(installer.render(source, [entry]))["automation"]
+        self.assertNotIn("initial_state", action)
+        self.assertEqual(action["variables"]["mqtt_entry"], "fixture")
+        self.assertEqual(action["trace"]["stored_traces"], 0)
+
     def test_client_defaults_are_passive(self):
         root = ROOT.parent / "mqtt-trust-distribution"
         package = yaml.safe_load((root / "home-assistant-package.yaml").read_text())
