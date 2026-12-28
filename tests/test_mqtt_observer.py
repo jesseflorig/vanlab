@@ -35,6 +35,25 @@ client = helper("client")
 
 
 class ObserverTests(unittest.TestCase):
+    def test_node_red_projects_only_published_ca_at_existing_flow_path(self):
+        repo = ROOT.parents[1]
+        role = repo / "roles/node-red"
+        defaults = yaml.safe_load((role / "defaults/main.yml").read_text())
+        template = jinja2.Template((role / "templates/values.yaml.j2").read_text(),
+                                   undefined=jinja2.StrictUndefined)
+        desired = yaml.safe_load((repo / "manifests/home-automation/node-red-values.yaml").read_text())
+        self.assertEqual(yaml.safe_load(template.render(defaults)), desired)
+        self.assertEqual(desired["deploymentStrategy"], "Recreate")
+        watch = desired["deploymentAnnotations"]["configmap.reloader.stakater.com/reload"]
+        self.assertEqual(watch, "mqtt-trust-public")
+        volume, = desired["extraVolumes"]
+        self.assertEqual(desired["extraVolumeMounts"], [
+            dict(name=volume["name"], mountPath="/certs/mqtt-client", readOnly=True)])
+        self.assertEqual(volume["projected"]["sources"], [
+            {"configMap": dict(name=watch, items=[dict(key="ca.crt", path="ca.crt")])},
+            {"secret": dict(name="node-red-mqtt-client",
+                            items=[dict(key=f, path=f) for f in ("tls.crt", "tls.key")])}])
+
     def test_issuer_lifetime_preserves_pinned_key(self):
         repo = ROOT.parents[1]
         specs = []
