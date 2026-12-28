@@ -1,0 +1,31 @@
+---
+- name: Collect embedded etcd metrics on K3s servers
+  hosts: servers
+  become: true
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - etcd-monitoring
+
+# Node exporter runs on workers too and treats a missing directory as an error.
+- name: Keep an empty textfile directory on workers
+  hosts: agents
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Recreate the empty directory at boot
+      ansible.builtin.copy:
+        content: "d /run/vanlab-etcd 0755 root root -\n"
+        dest: /etc/tmpfiles.d/vanlab-etcd.conf
+        mode: "0644"
+        owner: root
+        group: root
+
+    - name: Create the empty directory for this boot
+      ansible.builtin.file:
+        path: /run/vanlab-etcd
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"

@@ -1,0 +1,103 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: vanlab-etcd
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: vanlab.etcd
+      rules:
+        # Three voters. Missing or frozen collectors cannot establish quorum.
+        - record: vanlab:etcd_healthy_members
+          expr: |
+            count(
+              max by (instance) (
+                (vanlab_etcd_health{job="node-exporter"} == 1)
+                and (vanlab_etcd_server_has_leader{job="node-exporter"} == 1)
+                and (abs(time() - vanlab_etcd_sample_timestamp_seconds{job="node-exporter"}) < 90)
+              )
+            ) or vector(0)
+        - alert: VanlabEtcdQuorumRisk
+          expr: |
+            vanlab:etcd_healthy_members < 2
+          for: 1m
+          labels:
+            severity: critical
+            namespace: monitoring
+          annotations:
+            summary: "Fewer than two etcd members confirm health and leadership. Check quorum and monitoring."
+        - alert: VanlabEtcdMemberDegraded
+          expr: |
+            vanlab:etcd_healthy_members == 2
+          for: 2m
+          labels:
+            severity: warning
+            namespace: monitoring
+          annotations:
+            summary: "Only two of three etcd members confirm health and leadership. Check missing samples."
+        - alert: VanlabEtcdLeaderChurn
+          expr: |
+            max(increase(vanlab_etcd_server_leader_changes_seen_total{job="node-exporter"}[10m])) > 2
+          for: 1m
+          labels:
+            severity: warning
+            namespace: monitoring
+          annotations:
+            summary: "Repeated etcd leader changes in 10 minutes"
+        - alert: VanlabEtcdSlowWAL
+          expr: |
+            histogram_quantile(0.99, sum by (instance, le) (rate(vanlab_etcd_disk_wal_fsync_duration_seconds_bucket{job="node-exporter"}[5m]))) > 0.010
+          for: 10m
+          labels:
+            severity: warning
+            namespace: monitoring
+          annotations:
+            summary: "etcd WAL fsync p99 above 10 ms on {{ $labels.instance }}"
+        - alert: VanlabEtcdSlowCommit
+          expr: |
+            histogram_quantile(0.99, sum by (instance, le) (rate(vanlab_etcd_disk_backend_commit_duration_seconds_bucket{job="node-exporter"}[5m]))) > 0.025
+          for: 10m
+          labels:
+            severity: warning
+            namespace: monitoring
+          annotations:
+            summary: "etcd backend commit p99 above 25 ms on {{ $labels.instance }}"
+        - alert: VanlabEtcdProposalFailures
+          expr: |
+            max by (instance) (increase(vanlab_etcd_server_proposals_failed_total{job="node-exporter"}[5m])) > 5
+          for: 2m
+          labels:
+            severity: warning
+            namespace: monitoring
+          annotations:
+            summary: "Repeated etcd proposal failures on {{ $labels.instance }}"
+        - alert: VanlabEtcdPendingProposals
+          expr: |
+            max by (instance) (vanlab_etcd_server_proposals_pending{job="node-exporter"}) > 100
+          for: 5m
+          labels:
+            severity: warning
+            namespace: monitoring
+          annotations:
+            summary: "More than 100 pending etcd proposals on {{ $labels.instance }}"
+        - alert: VanlabEtcdPeerFailures
+          expr: |
+            sum by (instance) (increase(vanlab_etcd_network_peer_sent_failures_total{job="node-exporter"}[5m])) > 10
+            or max by (instance) (increase(vanlab_etcd_server_heartbeat_send_failures_total{job="node-exporter"}[5m])) > 5
+          for: 2m
+          labels:
+            severity: warning
+            namespace: monitoring
+          annotations:
+            summary: "Repeated etcd peer send or heartbeat failures on {{ $labels.instance }}"
+        - alert: VanlabEtcdQuotaHigh
+          expr: |
+            max by (instance) (vanlab_etcd_mvcc_db_total_size_in_bytes{job="node-exporter"} / vanlab_etcd_server_quota_backend_bytes{job="node-exporter"}) > 0.8
+          for: 10m
+          labels:
+            severity: warning
+            namespace: monitoring
+          annotations:
+            summary: "etcd database exceeds 80% of quota on {{ $labels.instance }}"

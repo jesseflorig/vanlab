@@ -95,3 +95,14 @@
   register: root_disk_rules
   changed_when: "'unchanged' not in root_disk_rules.stdout"
   run_once: true
+
+- name: Apply embedded etcd rules for the three-server inventory
+  ansible.builtin.command:
+    cmd: kubectl apply -f -
+    stdin: "{{ lookup('ansible.builtin.file', 'etcd.yaml', allow_unsafe=False) }}"
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  changed_when: "'unchanged' not in etcd_rules.stdout"
+  register: etcd_rules
+  run_once: true
+  when: groups.get('servers', []) | length == 3

@@ -1,0 +1,146 @@
+rule_files: [rules.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'vanlab_etcd_health{job="node-exporter",instance="a"}'
+        values: '1x9'
+      - series: 'vanlab_etcd_server_has_leader{job="node-exporter",instance="a"}'
+        values: '1x9'
+      - series: 'vanlab_etcd_sample_timestamp_seconds{job="node-exporter",instance="a"}'
+        values: '0+60x9'
+      - series: 'vanlab_etcd_health{job="node-exporter",instance="b"}'
+        values: '1x9'
+      - series: 'vanlab_etcd_server_has_leader{job="node-exporter",instance="b"}'
+        values: '1x3 0x2 1x2'
+      - series: 'vanlab_etcd_sample_timestamp_seconds{job="node-exporter",instance="b"}'
+        values: '0+60x9'
+      - series: 'vanlab_etcd_health{job="node-exporter",instance="c"}'
+        values: '1x9'
+      - series: 'vanlab_etcd_server_has_leader{job="node-exporter",instance="c"}'
+        values: '1x9'
+      - series: 'vanlab_etcd_sample_timestamp_seconds{job="node-exporter",instance="c"}'
+        values: '0x6 420+60x2'
+    promql_expr_test:
+      - expr: vanlab:etcd_healthy_members
+        eval_time: 1m
+        exp_samples:
+          - labels: 'vanlab:etcd_healthy_members{}'
+            value: 3
+      - expr: vanlab:etcd_healthy_members
+        eval_time: 2m
+        exp_samples:
+          - labels: 'vanlab:etcd_healthy_members{}'
+            value: 2
+      - expr: vanlab:etcd_healthy_members
+        eval_time: 4m
+        exp_samples:
+          - labels: 'vanlab:etcd_healthy_members{}'
+            value: 1
+      - expr: vanlab:etcd_healthy_members
+        eval_time: 7m
+        exp_samples:
+          - labels: 'vanlab:etcd_healthy_members{}'
+            value: 3
+    alert_rule_test:
+      - {eval_time: 1m, alertname: VanlabEtcdQuorumRisk, exp_alerts: []}
+      - {eval_time: 4m, alertname: VanlabEtcdQuorumRisk, exp_alerts: []}
+      - eval_time: 5m
+        alertname: VanlabEtcdQuorumRisk
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: critical}
+            exp_annotations:
+              summary: 'Fewer than two etcd members confirm health and leadership. Check quorum and monitoring.'
+      - {eval_time: 7m, alertname: VanlabEtcdQuorumRisk, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - series: 'vanlab_etcd_health{job="node-exporter",instance="a"}'
+        values: '1x4'
+      - series: 'vanlab_etcd_server_has_leader{job="node-exporter",instance="a"}'
+        values: '1x4'
+      - series: 'vanlab_etcd_sample_timestamp_seconds{job="node-exporter",instance="a"}'
+        values: '0+60x4'
+      - series: 'vanlab_etcd_health{job="node-exporter",instance="b"}'
+        values: '1x4'
+      - series: 'vanlab_etcd_server_has_leader{job="node-exporter",instance="b"}'
+        values: '1x4'
+      - series: 'vanlab_etcd_sample_timestamp_seconds{job="node-exporter",instance="b"}'
+        values: '0+60x4'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: VanlabEtcdMemberDegraded
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: warning}
+            exp_annotations:
+              summary: 'Only two of three etcd members confirm health and leadership. Check missing samples.'
+  - interval: 1m
+    input_series:
+      - series: 'vanlab_etcd_server_leader_changes_seen_total{job="node-exporter",instance="a"}'
+        values: '0+1x16'
+      - series: 'vanlab_etcd_server_proposals_failed_total{job="node-exporter",instance="a"}'
+        values: '0+3x16'
+      - series: 'vanlab_etcd_server_proposals_pending{job="node-exporter",instance="a"}'
+        values: '101x16'
+      - series: 'vanlab_etcd_network_peer_sent_failures_total{job="node-exporter",instance="a"}'
+        values: '0+6x16'
+      - series: 'vanlab_etcd_mvcc_db_total_size_in_bytes{job="node-exporter",instance="a"}'
+        values: '81x16'
+      - series: 'vanlab_etcd_server_quota_backend_bytes{job="node-exporter",instance="a"}'
+        values: '100x16'
+      - series: 'vanlab_etcd_disk_wal_fsync_duration_seconds_bucket{job="node-exporter",instance="a",le="0.1"}'
+        values: '0+100x16'
+      - series: 'vanlab_etcd_disk_wal_fsync_duration_seconds_bucket{job="node-exporter",instance="a",le="+Inf"}'
+        values: '0+100x16'
+      - series: 'vanlab_etcd_disk_backend_commit_duration_seconds_bucket{job="node-exporter",instance="a",le="0.1"}'
+        values: '0+100x16'
+      - series: 'vanlab_etcd_disk_backend_commit_duration_seconds_bucket{job="node-exporter",instance="a",le="+Inf"}'
+        values: '0+100x16'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: VanlabEtcdQuorumRisk
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: critical}
+            exp_annotations:
+              summary: 'Fewer than two etcd members confirm health and leadership. Check quorum and monitoring.'
+      - eval_time: 15m
+        alertname: VanlabEtcdLeaderChurn
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: warning}
+            exp_annotations:
+              summary: 'Repeated etcd leader changes in 10 minutes'
+      - eval_time: 15m
+        alertname: VanlabEtcdSlowWAL
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: warning, instance: a}
+            exp_annotations:
+              summary: 'etcd WAL fsync p99 above 10 ms on a'
+      - eval_time: 15m
+        alertname: VanlabEtcdSlowCommit
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: warning, instance: a}
+            exp_annotations:
+              summary: 'etcd backend commit p99 above 25 ms on a'
+      - eval_time: 15m
+        alertname: VanlabEtcdProposalFailures
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: warning, instance: a}
+            exp_annotations:
+              summary: 'Repeated etcd proposal failures on a'
+      - eval_time: 15m
+        alertname: VanlabEtcdPendingProposals
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: warning, instance: a}
+            exp_annotations:
+              summary: 'More than 100 pending etcd proposals on a'
+      - eval_time: 15m
+        alertname: VanlabEtcdPeerFailures
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: warning, instance: a}
+            exp_annotations:
+              summary: 'Repeated etcd peer send or heartbeat failures on a'
+      - eval_time: 15m
+        alertname: VanlabEtcdQuotaHigh
+        exp_alerts:
+          - exp_labels: {namespace: monitoring, severity: warning, instance: a}
+            exp_annotations:
+              summary: 'etcd database exceeds 80% of quota on a'

@@ -1,0 +1,34 @@
+---
+- name: Install loopback metrics collector and service
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - src: collect.py
+      dest: /usr/local/lib/vanlab-etcd-collect.py
+    - src: vanlab-etcd-metrics.service
+      dest: /etc/systemd/system/vanlab-etcd-metrics.service
+  register: etcd_collector
+
+- name: Enable local collection without restarting K3s
+  ansible.builtin.systemd_service:
+    name: vanlab-etcd-metrics.service
+    enabled: true
+    daemon_reload: "{{ etcd_collector.changed }}"
+    state: "{{ 'restarted' if etcd_collector.changed else 'started' }}"
+  when: not ansible_check_mode
+
+- name: Verify local etcd health and a fresh sample
+  ansible.builtin.shell: |
+    file=/run/vanlab-etcd/member.prom
+    grep -qx 'vanlab_etcd_health 1' "$file" &&
+    test "$(( $(date +%s) - $(stat -c %Y "$file") ))" -lt 45
+  changed_when: false
+  register: etcd_sample
+  retries: 5
+  delay: 4
+  until: etcd_sample.rc == 0
+  when: not ansible_check_mode
