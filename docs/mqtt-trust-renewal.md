@@ -1,6 +1,41 @@
 # Always-on MQTT trust renewal
 
-Proposed for Vanlab on 2026-12-28. No live renewal or distribution change yet.
+Observation deployed on 2026-12-28. Certificate distribution and the lifetime
+change are proposals. The observer cannot update clients or restart services.
+
+## Running the observer
+
+The [Kustomize bundle](../deploy/mqtt-trust-observer/) is applied separately
+from the Argo applications. Use the approved cluster context. The job runs at
+06:15 UTC daily and allows six hours for a missed start. It uses the existing
+Home Assistant image by digest with its entrypoint replaced by Python. It does
+not mount Home Assistant data. The read-only role is confined to cert-manager.
+
+```sh
+kubectl apply --dry-run=server -k deploy/mqtt-trust-observer
+kubectl apply -k deploy/mqtt-trust-observer
+kubectl -n home-automation get cronjob mqtt-trust-observer
+kubectl -n home-automation get jobs --sort-by=.metadata.creationTimestamp
+kubectl -n home-automation logs job/<job-name>
+```
+
+The one-time verification Job was `mqtt-trust-observer-check-1`. Both clients
+were independently compared to revision 4 before deployment. The scheduled job
+compares the public request to that **fixed baseline**, not to live client files.
+It checks broker TLS, without authenticating to MQTT or publishing messages.
+
+- `baseline` means the validated issuer still matches revision 4.
+- `renewal_pending` means a newer expiry with the same key passed validation.
+  This is a successful observation. Review and refresh both clients before the
+  baseline expiry, verify the installed copies and update the baseline digest
+  and expiry in observe.py. Rebuild and apply the bundle after review.
+- `failed` returns nonzero. Inspect the reported stage for API access,
+  an invalid certificate or a failed broker connection. Investigate any key
+  change independently. Never update the public key pin automatically.
+
+No dedicated mobile route or missed-run alert is installed by this bundle.
+To pause future jobs, set the CronJob's spec.suspend to true. Running jobs
+finish independently. To resume, reapply the bundle with suspend set to false.
 
 ## Failure and timing
 
@@ -16,7 +51,7 @@ trigger immediate reissuance. Prepare clients first. Keep existing broker and
 client leaf lifetimes, and track Frigate's separate client certificate, due
 2027-04-26. Updating trust does not renew that client identity.
 
-## Distribution
+## Distribution plan
 
 1. Run a daily K3s CronJob with overlap forbidden and a bounded timeout. Use
    a dedicated service account. Grant get on the named Certificate and get
