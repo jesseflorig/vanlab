@@ -128,30 +128,60 @@ to /config/mqtt-trust/ca.crt on persistent storage. Select this absolute CA
 file in MQTT, retain hostname verification and check the four switches. Run
 `python3 -I -B /opt/vanlab-mqtt/client.py check` inside the pod.
 
-Install home-assistant-package.yaml locally with the MQTT entry ID substituted
-outside Git. The automation starts disabled on every HA startup during staging.
-Test a manual run with an unchanged baseline first. Confirm a reload and a
-failed reload separately in a test system before removing initial_state.
+The config-extra package loads an optional private directory on the PVC.
+From deploy/mqtt-trust-distribution, validate the single file-backed entry
+without exporting its ID. After activation approval, repeat with --install
+after the quoted script argument and reload HA packages by restarting HA.
+
+```sh
+kubectl -n home-automation exec -i home-assistant-0 -c home-assistant -- \
+  python3 -I -B -c "$(cat install-package.py)" < home-assistant-package.yaml
+```
+
+The installer removes the staging disable flag and refuses to overwrite a
+different package. Disable the automation through HA to suspend it. Test
+an unchanged baseline first and exercise success and rollback separately.
 Confirmation checks the four switch states, an established broker socket and
 a fresh TLS handshake. A leftover pending marker triggers restoration on the
-next run. Check automation traces for failures. The observer cannot detect
+next run. Check HA logs for failures. Traces are disabled to keep the entry
+ID private. The observer cannot detect
 all client failures.
 
 ### NVR
 
 The NVR verified HTTPS to mqtt.fleet1.lan on 30443 using the independent
 fleet1-lan-ca revision 1. Port 443 refused the connection. The optional
-nvr-feed.yaml serves only the public CA. Traefik uses externalTrafficPolicy
-Cluster and may lose the source address. Before enabling the timer, prove
-that an NVR GET succeeds, requests from another VLAN are forbidden, and other
-paths and methods cannot read the file. If source translation prevents access,
-stop and review ingress design. Do not widen the allowlist to cluster nodes.
+nvr-feed.yaml serves only the public CA. An HTTPS probe from the NVR reached
+Traefik with a translated cluster address. An IP allowlist cannot distinguish
+the NVR at this entry point. Require a dedicated client certificate for the
+HTTPS hostname. The MQTT TCP listener remains on its own entry point.
+See [Traefik client authentication](https://doc.traefik.io/traefik/reference/routing-configuration/http/tls/tls-options/).
 
 Stage with `ansible-playbook -i hosts.ini playbooks/nvr/mqtt-trust.yml --check`
-first. The regular run only installs files. Set mqtt_trust_timer_enabled=true
+first. After approval, run without check mode to install the validation tools,
+generate a three-year non-CA certificate on the NVR and enroll just its public
+certificate in the immutable mqtt-feed-nvr-public Secret. Keep the key on the
+NVR, separate from Frigate's MQTT credentials. The playbook refuses conflicting
+identities. Review and schedule replacement before expiry. Rotation requires
+a separately authorized trust change.
+
+Apply `deploy/mqtt-trust-distribution/nvr-feed.yaml` after enrollment. Verify
+the NVR GET returns the exact published revision. Test denial with no client
+identity and with a different one. Check other paths, methods, direct service
+access from a non-Traefik pod and a Host header that differs from TLS SNI.
+Confirm the original MQTT port is still reachable and recording continues.
+If any isolation check fails, leave the timer off and disable the feed route.
+
+Use an isolated temporary copy to test restoration of an interrupted update.
+Run the verifier without --apply and require an unchanged result.
+Set mqtt_trust_timer_enabled=true
 explicitly for validation at 04:15 NVR local time. Check the service journal.
-An approved systemd override adding --apply to ExecStart is required to
-change trust. Inspect any .rejected marker before retrying that revision.
+Set mqtt_trust_apply_enabled=true on the targeted playbook only after
+approval. Set it to false to return to validation. Omitting it preserves the
+existing mode. Inspect any .rejected marker before retrying that revision.
+After both clients are ready, apply `kubectl apply -k deploy/mqtt-trust-enabled`
+to enable daily publishing. Reapply the base mqtt-trust-distribution to
+suspend publication. Suspension does not withdraw an already published CA.
 On branch 068, preserve the issuer-based Ansible fix when merging branches.
 Do not run the legacy full provisioning role against a refreshed client.
 
@@ -175,7 +205,7 @@ Do not run the legacy full provisioning role against a refreshed client.
    the installed version. A local automation should reload only the MQTT entry
    after a validated file change and verify broker connectivity. Avoid any
    external HA admin token. Keep Helm values and their Ansible template aligned.
-5. Serve only the public bundle through a private, NVR-source-restricted HTTPS
+5. Serve only the public bundle through a private, client-authenticated HTTPS
    route using existing Traefik and a read-only static file server. Verify
    VLAN reachability and an independent HTTPS trust chain before enabling it.
    Do not rely on MQTT, NFS, the Mac or a public port for recovery.

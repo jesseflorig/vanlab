@@ -9,6 +9,8 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "4"
 data:
+  mqtt_trust.yaml: |
+    !include_dir_merge_named /config/mqtt-trust/packages
   http.yaml: |
     http:
       use_x_forwarded_for: true

@@ -4,7 +4,8 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -I -B /usr/local/lib/vanlab-mqtt/nvr.py
+EnvironmentFile=-/etc/vanlab-mqtt/renewal.conf
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/vanlab-mqtt/nvr.py $RENEWAL_MODE
 TimeoutStartSec=13min
 NoNewPrivileges=true
 PrivateTmp=true

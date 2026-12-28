@@ -39,6 +39,107 @@
         mode: "0755"
       loop: [/etc/vanlab-mqtt, /usr/local/lib/vanlab-mqtt]
 
+    - name: Check for existing feed credentials
+      ansible.builtin.stat:
+        path: "/etc/vanlab-mqtt/feed.{{ item }}"
+        get_checksum: false
+        get_mime: false
+      loop: [key, crt]
+      register: feed_files
+
+    - name: Refuse partial or unsafe credential pairs
+      ansible.builtin.assert:
+        that:
+          - feed_files.results[0].stat.exists == feed_files.results[1].stat.exists
+          - not feed_files.results[0].stat.exists or
+            (feed_files.results[0].stat.isreg and feed_files.results[1].stat.isreg and
+            feed_files.results[0].stat.uid == 0 and feed_files.results[0].stat.mode == '0600')
+
+    - name: Generate a dedicated non-CA client identity on the NVR only
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - req
+          - -new
+          - -x509
+          - -newkey
+          - ec
+          - -pkeyopt
+          - ec_paramgen_curve:prime256v1
+          - -noenc
+          - -days
+          - "1095"
+          - -subj
+          - /CN=vanlab-nvr-feed
+          - -addext
+          - basicConstraints=critical,CA:FALSE
+          - -addext
+          - keyUsage=critical,digitalSignature
+          - -addext
+          - extendedKeyUsage=clientAuth
+          - -keyout
+          - /etc/vanlab-mqtt/feed.key
+          - -out
+          - /etc/vanlab-mqtt/feed.crt
+        creates: /etc/vanlab-mqtt/feed.key
+      no_log: true
+
+    - name: Enroll the public certificate without replacing existing trust
+      when: not ansible_check_mode
+      block:
+        - name: Verify the key matches the certificate and has at least 30 days left
+          ansible.builtin.shell: |
+            set -eo pipefail
+            cd /etc/vanlab-mqtt
+            test "$(stat -c %a feed.key)" = 600
+            openssl x509 -in feed.crt -checkend 2592000 -noout
+            openssl verify -purpose sslclient -CAfile feed.crt feed.crt
+            cmp <(openssl x509 -in feed.crt -noout -pubkey) <(openssl pkey -in feed.key -pubout)
+          args:
+            executable: /bin/bash
+          changed_when: false
+          no_log: true
+
+        - name: Read only the public client certificate
+          ansible.builtin.slurp:
+            src: /etc/vanlab-mqtt/feed.crt
+          register: feed_public
+
+        - name: Pin the NVR certificate in the route namespace
+          delegate_to: "{{ groups['servers'][0] }}"
+          environment:
+            KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+          block:
+            - name: Check for existing public identity
+              ansible.builtin.command: >-
+                kubectl -n home-automation get secret mqtt-feed-nvr-public
+                --ignore-not-found -o json
+              changed_when: false
+              no_log: true
+              register: pinned
+
+            - name: Stop if an existing identity differs
+              ansible.builtin.assert:
+                that:
+                  - "(pinned.stdout | from_json).data == {'ca.crt': feed_public.content}"
+                  - (pinned.stdout | from_json).immutable | default(false)
+              no_log: true
+              when: pinned.stdout | length > 0
+
+            - name: Create immutable public-only trust
+              ansible.builtin.command:
+                cmd: kubectl create -f -
+                stdin: |
+                  apiVersion: v1
+                  kind: Secret
+                  metadata: {name: mqtt-feed-nvr-public, namespace: home-automation}
+                  immutable: true
+                  type: Opaque
+                  data:
+                    ca.crt: "{{ feed_public.content }}"
+              when: pinned.stdout | length == 0
+              no_log: true
+
     - name: Install independent public HTTPS trust
       ansible.builtin.copy:
         content: "{{ lan_cert.stdout | b64decode }}"
@@ -60,6 +161,15 @@
         - {src: nvr.py, dest: /usr/local/lib/vanlab-mqtt/nvr.py}
         - {src: vanlab-mqtt-trust.service, dest: /etc/systemd/system/vanlab-mqtt-trust.service}
         - {src: vanlab-mqtt-trust.timer, dest: /etc/systemd/system/vanlab-mqtt-trust.timer}
+
+    - name: Set renewal mode only on explicit request
+      ansible.builtin.copy:
+        content: "RENEWAL_MODE={{ '--apply' if mqtt_trust_apply_enabled | bool else '' }}\n"
+        dest: /etc/vanlab-mqtt/renewal.conf
+        owner: root
+        group: root
+        mode: "0644"
+      when: mqtt_trust_apply_enabled is defined
 
     - name: Enable scheduled validation only after explicit opt-in
       ansible.builtin.systemd_service:
