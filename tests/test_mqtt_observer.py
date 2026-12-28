@@ -35,6 +35,21 @@ client = helper("client")
 
 
 class ObserverTests(unittest.TestCase):
+    def test_issuer_lifetime_preserves_pinned_key(self):
+        repo = ROOT.parents[1]
+        specs = []
+        for path in ("manifests/home-automation/prereqs/ca-issuer.yaml",
+                     "roles/mosquitto/templates/ca-issuer.yaml.j2"):
+            docs = yaml.safe_load_all((repo / path).read_text())
+            ca, = [d for d in docs if d["kind"] == "Certificate"]
+            self.assertEqual(ca["metadata"]["name"], "home-automation-ca")
+            specs.append(ca["spec"])
+        self.assertEqual(*specs)
+        self.assertEqual(specs[0]["duration"], "26280h")
+        self.assertEqual(specs[0]["renewBefore"], "2160h")
+        self.assertEqual(specs[0]["privateKey"]["rotationPolicy"], "Never")
+        self.assertEqual(specs[0]["secretName"], "home-automation-ca-secret")
+
     def test_home_assistant_pinned_and_read_only(self):
         repo = ROOT.parents[1]
         role = repo / "roles/home-assistant"

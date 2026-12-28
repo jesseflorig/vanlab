@@ -68,13 +68,12 @@ finish independently. To resume, reapply the bundle with suspend set to false.
 
 ## Failure and timing
 
-The issuer renews every 60 days under its current 90-day lifetime. In December
+The issuer originally renewed every 60 days under a 90-day lifetime. In December
 the broker and client Secrets still carried the July CA. Home Assistant stored
 an inline copy and Frigate used a local file. Renewing the issuer alone left
-both clients disconnected. The current copies expire 2027-02-14 at 05:19 UTC.
-The next scheduled issuer renewal is 2027-01-15 at 05:19 UTC.
+both clients disconnected. Revision 4 expires 2027-02-14 at 05:19 UTC.
 
-Keep the current signing key and propose 26280h (three years) with 2160h
+The issuer policy keeps the current signing key and sets 26280h (three years) with 2160h
 (90 days) of renewal lead time for home-automation-ca. Changing duration can
 trigger immediate reissuance. Prepare clients first. Keep existing broker and
 client leaf lifetimes, and track Frigate's separate client certificate, due
