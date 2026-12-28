@@ -93,9 +93,9 @@ class PrometheusTest(unittest.TestCase):
             fixture = Path(tmp) / "alerts.yaml"
             for days, alert, severity, summary in [
                 (30, "VanlabMqttRenewalPending", "warning",
-                 "MQTT issuer renewed or client trust expires within 30 days. Check Frigate and Home Assistant."),
+                 "MQTT issuer renewed or client trust expires within 30 days. Check Frigate, Home Assistant and Node-RED."),
                 (7, "VanlabMqttTrustCritical", "critical",
-                 "MQTT client trust baseline expires within 7 days or has expired. Verify both clients now."),
+                 "MQTT client trust baseline expires within 7 days or has expired. Verify all three clients now."),
             ]:
                 data["spec"]["groups"][0]["rules"][0]["expr"] = f"vector({days * 86400 + 60})"
                 fixture.write_text(yaml.safe_dump(data))

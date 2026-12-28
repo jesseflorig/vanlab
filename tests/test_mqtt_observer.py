@@ -149,6 +149,10 @@ class ObserverTests(unittest.TestCase):
                                              "-CAfile", str(roots), str(leaf)], capture_output=True)
                     self.assertEqual(result.returncode == 0, success, result.stderr)
 
+    def test_retired_bridge_cannot_reinstall_a_pair(self):
+        with self.assertRaisesRegex(ValueError, "bridge_retired"):
+            obs.bridge_parts(self.baseline + self.issue(900), self.now)
+
     def test_bridge_is_exact_and_requires_explicit_finalization(self):
         new = self.issue(900)
         pair = self.baseline + new

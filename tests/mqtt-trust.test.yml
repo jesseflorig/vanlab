@@ -14,7 +14,7 @@ tests:
       - series: 'kube_job_status_failed{namespace="home-automation",job_name="run"}'
         values: '0 1x19'
       - series: 'certmanager_certificate_not_after_timestamp_seconds{vanlab_monitor="mqtt-trust"}'
-        values: '1802582355 1900000000x19'
+        values: '1893100152 1900000000x19'
     alert_rule_test:
       - {eval_time: 5m, alertname: VanlabMqttObserverFailed, exp_alerts: []}
       - eval_time: 6m
@@ -28,7 +28,7 @@ tests:
         alertname: VanlabMqttRenewalPending
         exp_alerts:
           - exp_labels: {namespace: monitoring, severity: warning}
-            exp_annotations: {summary: 'MQTT issuer renewed or client trust expires within 30 days. Check Frigate and Home Assistant.'}
+            exp_annotations: {summary: 'MQTT issuer renewed or client trust expires within 30 days. Check Frigate, Home Assistant and Node-RED.'}
       - {eval_time: 20m, alertname: VanlabMqttObserverMissed, exp_alerts: []}
   - interval: 1m
     input_series:
