@@ -33,7 +33,14 @@ spec:
               has been in error state for more than 10 minutes.
 
         - alert: LonghornVolumeNotBackedUp
-          expr: time() - longhorn_volume_last_backup_at > 777600
+          # MinIO is the backup destination. Remove the four temporary volume
+          # exceptions as the restore tests and retired volumes are cleaned up.
+          # Active Prometheus and Mosquitto claims reuse historical PVC names.
+          expr: |
+            (time() - longhorn_volume_last_backup_at > 777600)
+            unless on (volume) longhorn_volume_last_backup_at{pvc_namespace="minio",pvc="minio"}
+            unless on (volume) longhorn_volume_last_backup_at{volume=~"mosquitto-restore-test-20261227|prometheus-restore-test-20261227"}
+            unless on (volume) longhorn_volume_last_backup_at{volume=~"pvc-15c61c1d-4f20-4b31-b4a0-9a969d62d112|pvc-c3380821-b09c-4be4-a8a1-1a3d1fe99e4f"}
           for: 1h
           labels:
             severity: warning
