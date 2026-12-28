@@ -45,6 +45,50 @@ The first entry in `[servers]` initializes the cluster (`--cluster-init`). Addit
 3. Re-run: `ansible-playbook -i hosts.ini playbooks/cluster/k3s-deploy.yml`
 4. Verify: `kubectl get nodes` — promoted node shows `control-plane,etcd` role
 
+## Container image retention
+
+Review the affected node after large image upgrades, when root free space falls
+below 30%, or when a [mobile disk alert](../roles/kube-prometheus-stack/mobile-alerts.md)
+fires. The 30% mark is a manual review trigger. The existing mobile thresholds
+are 25% and 15%. Keep kubelet garbage collection enabled and avoid scheduled
+blanket pruning. Cached images help recovery when registry access is unreliable.
+
+### Read-only checks
+
+On the affected node, compare root capacity, inodes and the runtime inventory.
+
+```sh
+df -h /
+df -i /
+sudo k3s crictl imagefsinfo
+sudo k3s crictl images
+sudo k3s crictl ps -a
+sudo k3s crictl pods
+sudo k3s ctr snapshots ls
+sudo k3s ctr leases ls
+```
+
+1. Protect images used by running or stopped containers, pod sandboxes, pinned
+   images, active snapshot chains and leases. Stop if references are ambiguous.
+2. Compare tags and digests with cluster workloads, init containers, CronJobs,
+   rollout history, Helm hooks and planned recovery images. Check the desired
+   manifests in Gitea. Preserve a known compatible rollback version when needed.
+   A floating tag such as `latest` can point to a different build after a pull.
+3. Prioritize superseded untagged versions. Count compressed blobs and unpacked
+   snapshot layers only once per node, excluding anything shared with retained
+   images. Use `sudo k3s ctr snapshots usage -b KEY` for layer sizes. Treat the
+   result as an estimate. If the cache explains little of the pressure, check
+   journals, pod logs and writable layers before considering removal.
+
+### Approved cleanup
+
+Obtain approval for the specific node and versions before deletion. Recheck
+references immediately before each removal. Use the full local image ID with
+`sudo k3s crictl --timeout 60s rmi IMAGE_ID`, one image at a time. Never delete
+containerd files directly. On timeout, recheck the inventory before retrying.
+Verify the remaining images, actual free bytes and inodes, node readiness,
+application health, restart counts and persistent storage before moving on.
+
 ## Full Command Reference
 
 | Category | Playbook | Command |
