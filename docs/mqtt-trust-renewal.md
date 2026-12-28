@@ -1,0 +1,201 @@
+# Always-on MQTT trust renewal
+
+Observation deployed on 2026-12-28. Certificate distribution and the lifetime
+change are proposals. The observer cannot update clients or restart services.
+
+## Running the observer
+
+The [Kustomize bundle](../deploy/mqtt-trust-observer/) is applied separately
+from the Argo applications. Use the approved cluster context. The job runs at
+06:15 UTC daily and allows six hours for a missed start. It uses the existing
+Home Assistant image by digest with its entrypoint replaced by Python. It does
+not mount Home Assistant data. The read-only role is confined to cert-manager.
+
+```sh
+kubectl apply --dry-run=server -k deploy/mqtt-trust-observer
+kubectl apply -k deploy/mqtt-trust-observer
+kubectl -n home-automation get cronjob mqtt-trust-observer
+kubectl -n home-automation get jobs --sort-by=.metadata.creationTimestamp
+kubectl -n home-automation logs job/<job-name>
+```
+
+The one-time verification Job was `mqtt-trust-observer-check-1`. Both clients
+were independently compared to revision 4 before deployment. The scheduled job
+compares the public request to that **fixed baseline**, not to live client files.
+It checks broker TLS, without authenticating to MQTT or publishing messages.
+
+- `baseline` means the validated issuer still matches revision 4.
+- `renewal_pending` means a newer expiry with the same key passed validation.
+  This is a successful observation. Review and refresh both clients before the
+  baseline expiry, verify the installed copies and update the baseline digest
+  and expiry in observe.py and the matching epoch in alerts.yaml. Rebuild
+  and apply both the bundle and the rules after review.
+- `failed` returns nonzero. Inspect the reported stage for API access,
+  an invalid certificate or a failed broker connection. Investigate any key
+  change independently. Never update the public key pin automatically.
+
+## Mobile alerts
+
+These opt-in resources are separate from the observer's Kustomize bundle.
+Apply the ServiceMonitor first and confirm that exactly one MQTT issuer series
+is present before enabling rules. Review the live shared mobile matcher before
+applying it to avoid removing other opt-in alerts.
+
+```sh
+kubectl apply -f deploy/mqtt-trust-observer/issuer-monitor.yaml
+# PromQL: certmanager_certificate_not_after_timestamp_seconds{vanlab_monitor="mqtt-trust"}
+kubectl apply -f deploy/mqtt-trust-observer/alerts.yaml
+kubectl apply -f roles/kube-prometheus-stack/files/k3s-mobile-route.yaml
+```
+
+| Alert | Condition | Hold |
+| --- | --- | --- |
+| VanlabMqttObserverFailed | Failed attempt newer than the most recent success, with no successful retry | 5 min |
+| VanlabMqttObserverMissed | CronJob metadata missing or 48 hours without success, starting from creation | 10 min |
+| VanlabMqttIssuerMissing | No issuer expiry sample | 20 min |
+| VanlabMqttRenewalPending | Issuer expiry advanced or client baseline within 30 days | 10 min |
+| VanlabMqttTrustCritical | Client baseline within 7 days or expired | 10 min |
+
+Missed checks and critical expiry use immediate critical routing. Warnings
+use the existing two-minute group wait. The critical expiry replaces the
+renewal warning. Its warning recovery alone does not prove client updates.
+Expiry comparisons use cert-manager metrics independently of the observer.
+They cannot confirm the new certificate passed the observer checks. Check
+the Job log before any refresh. Both delivery and evaluation depend on K3s.
+
+To pause future jobs, set the CronJob's spec.suspend to true. Running jobs
+finish independently. To resume, reapply the bundle with suspend set to false.
+
+## Failure and timing
+
+The issuer renews every 60 days under its current 90-day lifetime. In December
+the broker and client Secrets still carried the July CA. Home Assistant stored
+an inline copy and Frigate used a local file. Renewing the issuer alone left
+both clients disconnected. The current copies expire 2027-02-14 at 05:19 UTC.
+The next scheduled issuer renewal is 2027-01-15 at 05:19 UTC.
+
+Keep the current signing key and propose 26280h (three years) with 2160h
+(90 days) of renewal lead time for home-automation-ca. Changing duration can
+trigger immediate reissuance. Prepare clients first. Keep existing broker and
+client leaf lifetimes, and track Frigate's separate client certificate, due
+2027-04-26. Updating trust does not renew that client identity.
+
+## Distribution implementation and rollout gates
+
+The [staged distribution bundle](../deploy/mqtt-trust-distribution/) includes
+the observer. Use that bundle instead of applying both variants. The publisher
+is suspended by default. The feed, client installations and three-year CA
+change are excluded. Obtain deployment approval separately for each stage.
+
+### Publisher
+
+Run these from the repository root after checking the Kubernetes context.
+The new service account reuses the public read role and may get and patch
+only the named public ConfigMap. The observer remains read-only.
+
+```sh
+kubectl apply --dry-run=server -k deploy/mqtt-trust-distribution
+kubectl apply -k deploy/mqtt-trust-distribution
+kubectl -n home-automation create job --from=cronjob/mqtt-trust-publisher mqtt-trust-bootstrap
+kubectl -n home-automation logs job/mqtt-trust-bootstrap
+```
+
+Require a verified baseline on first publish. A different first revision
+requires manual comparison with both clients. Check the result against the
+public CertificateRequest. Repeat with a distinct Job name and expect
+`unchanged`. Recheck both service accounts, including negative checks for
+Secret access, patching other ConfigMaps and changing workloads. A concurrent
+ConfigMap edit must fail the resourceVersion check. The previous CA is retained
+as previous.crt. Keep the CronJob suspended until the end-to-end test passes.
+
+### Home Assistant
+
+Create a separate read-only code mount. Do not let the publisher write to it.
+
+```sh
+kubectl -n home-automation create configmap mqtt-client-tools \
+  --from-file=deploy/mqtt-trust-observer/observe.py \
+  --from-file=deploy/mqtt-trust-distribution/client.py --dry-run=client -o yaml | kubectl apply -f -
+```
+
+The Helm values and source template include both read-only mounts from
+home-assistant-values.patch.yaml. Create the helper ConfigMap and verify the
+publisher's baseline before syncing the Home Assistant app. Both containers
+use the same pinned 2026.12.3 digest. Schedule pod replacement separately.
+Before reconfiguring the integration,
+verify the public CA against the inline certificate. Copy the verified baseline
+to /config/mqtt-trust/ca.crt on persistent storage. Select this absolute CA
+file in MQTT, retain hostname verification and check the four switches. Run
+`python3 -I -B /opt/vanlab-mqtt/client.py check` inside the pod.
+
+Install home-assistant-package.yaml locally with the MQTT entry ID substituted
+outside Git. The automation starts disabled on every HA startup during staging.
+Test a manual run with an unchanged baseline first. Confirm a reload and a
+failed reload separately in a test system before removing initial_state.
+Confirmation checks the four switch states, an established broker socket and
+a fresh TLS handshake. A leftover pending marker triggers restoration on the
+next run. Check automation traces for failures. The observer cannot detect
+all client failures.
+
+### NVR
+
+The NVR verified HTTPS to mqtt.fleet1.lan on 30443 using the independent
+fleet1-lan-ca revision 1. Port 443 refused the connection. The optional
+nvr-feed.yaml serves only the public CA. Traefik uses externalTrafficPolicy
+Cluster and may lose the source address. Before enabling the timer, prove
+that an NVR GET succeeds, requests from another VLAN are forbidden, and other
+paths and methods cannot read the file. If source translation prevents access,
+stop and review ingress design. Do not widen the allowlist to cluster nodes.
+
+Stage with `ansible-playbook -i hosts.ini playbooks/nvr/mqtt-trust.yml --check`
+first. The regular run only installs files. Set mqtt_trust_timer_enabled=true
+explicitly for validation at 04:15 NVR local time. Check the service journal.
+An approved systemd override adding --apply to ExecStart is required to
+change trust. Inspect any .rejected marker before retrying that revision.
+On branch 068, preserve the issuer-based Ansible fix when merging branches.
+Do not run the legacy full provisioning role against a refreshed client.
+
+### Operational design
+
+1. Run a daily K3s CronJob with overlap forbidden and a bounded timeout. Use
+   a dedicated service account. Grant get on the named Certificate and get
+   on CertificateRequests in cert-manager. No Secret, pod exec, deployment
+   or node access. Resolve the current revision, check ownership against the
+   Certificate UID and require Ready and Approved. Revision 4's public
+   status.certificate matched the live issuer on December 28.
+2. Accept exactly one currently valid self-signed CA with the expected subject,
+   a pinned public key and a later expiry. Verify the signature and a fresh
+   hostname-checked TLS handshake to Mosquitto. Identical content is a no-op.
+   Reject key changes for separate manual rotation. Never disable TLS checks.
+3. Patch only a dedicated pre-created ConfigMap in home-automation. Give the
+   job get and patch on that name only. Exclude its generated data field from
+   Argo reconciliation. Keep the previous good copy for rollback.
+4. Home Assistant mounts the public bundle read-only as a directory. Configure
+   MQTT once to use its absolute certificate file path. Test file support on
+   the installed version. A local automation should reload only the MQTT entry
+   after a validated file change and verify broker connectivity. Avoid any
+   external HA admin token. Keep Helm values and their Ansible template aligned.
+5. Serve only the public bundle through a private, NVR-source-restricted HTTPS
+   route using existing Traefik and a read-only static file server. Verify
+   VLAN reachability and an independent HTTPS trust chain before enabling it.
+   Do not rely on MQTT, NFS, the Mac or a public port for recovery.
+6. An NVR systemd timer checks daily. Independently validate the candidate,
+   including the pinned key, expiry and broker hostname. Stage on the same
+   filesystem, atomically replace the CA only on change and restart Frigate
+   once in a maintenance window. Check all four feeds, MQTT and segment
+   processing. On failure restore the last working copy, retry the service
+   once and alert. Suppress repeated restarts for a rejected revision.
+
+## Rollout gates
+
+- Test identical, malformed, stale, wrong-key and renewed certificates with
+  fixtures. Prove read-only privileges using Kubernetes authorization checks.
+- Run in observation mode and compare both installed copies with the issuer.
+  Track last successful poll and effective expiry per client. Alert after
+  48 hours without a successful check, on a rejected revision and at 30 and
+  7 days left. Reconcile the separate 068 NVR 21-day warning before rollout.
+- Test Home Assistant reload and NVR rollback separately. Confirm all four
+  recording switches and camera feeds. Never require motion on a quiet camera.
+- Approve any new image, network rule, service account permissions, live
+  reloads and CA lifetime change before rollout. If rollout slips past
+  January 15, refresh both clients from the renewed public CA before February 14.

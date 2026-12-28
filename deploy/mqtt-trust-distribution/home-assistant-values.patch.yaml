@@ -1,0 +1,17 @@
+# Append to the respective lists in both values sources. Do not replace lists.
+additionalVolumes:
+  - name: mqtt-client-tools
+    configMap:
+      name: mqtt-client-tools
+  - name: mqtt-public
+    configMap:
+      name: mqtt-trust-public
+      items:
+        - {key: ca.crt, path: ca.crt}
+additionalMounts:
+  - name: mqtt-client-tools
+    mountPath: /opt/vanlab-mqtt
+    readOnly: true
+  - name: mqtt-public
+    mountPath: /certs/mqtt-public
+    readOnly: true

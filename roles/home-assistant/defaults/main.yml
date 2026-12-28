@@ -7,4 +7,4 @@ ha_chart_version: "0.3.52"
 ha_pvc_size: "10Gi"
 ha_hostname: hass.fleet1.cloud
 ha_image: ghcr.io/home-assistant/home-assistant
-ha_image_tag: latest
+ha_image_tag: "2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"

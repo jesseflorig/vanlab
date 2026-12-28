@@ -1,0 +1,70 @@
+---
+# Separate from nvr-provision. No service starts without an explicit timer opt-in.
+- name: Stage local MQTT trust checks
+  hosts: nvr
+  become: true
+  gather_facts: false
+  vars:
+    dist: "{{ playbook_dir }}/../../deploy/mqtt-trust-distribution"
+  tasks:
+    - name: Get only the independent public LAN issuer
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - -n
+          - cert-manager
+          - get
+          - certificaterequest
+          - fleet1-lan-ca-1
+          - -o
+          - "jsonpath={.status.certificate}"
+      environment:
+        KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+      delegate_to: "{{ groups['servers'][0] }}"
+      changed_when: false
+      check_mode: false
+      register: lan_cert
+
+    - name: Require the reviewed LAN issuer
+      ansible.builtin.assert:
+        that:
+          - (lan_cert.stdout | b64decode | hash('sha256')) == '7fae412a1965c64c507005479bb9915e92d4a9e3dd10fcfb6962859287819d1d'
+
+    - name: Create root-managed directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: [/etc/vanlab-mqtt, /usr/local/lib/vanlab-mqtt]
+
+    - name: Install independent public HTTPS trust
+      ansible.builtin.copy:
+        content: "{{ lan_cert.stdout | b64decode }}"
+        dest: /etc/vanlab-mqtt/fleet1-lan.crt
+        mode: "0644"
+        owner: root
+        group: root
+
+    - name: Install the verifier, client and local timer
+      ansible.builtin.copy:
+        src: "{{ dist }}/{{ item.src }}"
+        dest: "{{ item.dest }}"
+        mode: "0644"
+        owner: root
+        group: root
+      loop:
+        - {src: ../mqtt-trust-observer/observe.py, dest: /usr/local/lib/vanlab-mqtt/observe.py}
+        - {src: client.py, dest: /usr/local/lib/vanlab-mqtt/client.py}
+        - {src: nvr.py, dest: /usr/local/lib/vanlab-mqtt/nvr.py}
+        - {src: vanlab-mqtt-trust.service, dest: /etc/systemd/system/vanlab-mqtt-trust.service}
+        - {src: vanlab-mqtt-trust.timer, dest: /etc/systemd/system/vanlab-mqtt-trust.timer}
+
+    - name: Enable scheduled validation only after explicit opt-in
+      ansible.builtin.systemd_service:
+        name: vanlab-mqtt-trust.timer
+        daemon_reload: true
+        enabled: true
+        state: started
+      when: mqtt_trust_timer_enabled | default(false) | bool and not ansible_check_mode

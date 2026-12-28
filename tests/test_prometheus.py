@@ -82,6 +82,36 @@ class PrometheusTest(unittest.TestCase):
     def test_etcd_rule(self):
         self.check_rules(ROLE / "files/etcd.yaml", "etcd.test.yml")
 
+    def test_mqtt_trust_rules(self):
+        self.check_rules(ROOT / "deploy/mqtt-trust-observer/alerts.yaml", "mqtt-trust.test.yml")
+
+    def test_mqtt_client_expiry_windows(self):
+        # promtool's clock starts at the Unix epoch. Shift only the fixed baseline.
+        rule = ROOT / "deploy/mqtt-trust-observer/alerts.yaml"
+        data = yaml.safe_load(rule.read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "alerts.yaml"
+            for days, alert, severity, summary in [
+                (30, "VanlabMqttRenewalPending", "warning",
+                 "MQTT issuer renewed or client trust expires within 30 days. Check Frigate and Home Assistant."),
+                (7, "VanlabMqttTrustCritical", "critical",
+                 "MQTT client trust baseline expires within 7 days or has expired. Verify both clients now."),
+            ]:
+                data["spec"]["groups"][0]["rules"][0]["expr"] = f"vector({days * 86400 + 60})"
+                fixture.write_text(yaml.safe_dump(data))
+                other = "VanlabMqttRenewalPending" if days == 7 else "VanlabMqttTrustCritical"
+                sample = Path(tmp) / "expiry.yml"
+                sample.write_text(yaml.safe_dump(dict(
+                    rule_files=["rules.yml"], evaluation_interval="1m",
+                    tests=[dict(interval="1m", alert_rule_test=[
+                        dict(eval_time="10m", alertname=alert, exp_alerts=[]),
+                        dict(eval_time="11m", alertname=other, exp_alerts=[]),
+                        dict(eval_time="11m", alertname=alert, exp_alerts=[
+                            dict(exp_labels=dict(namespace="monitoring", severity=severity),
+                                 exp_annotations=dict(summary=summary))]),
+                    ])])))
+                self.check_rules(fixture, sample)
+
     def test_backup_rule(self):
         rule = ROOT / "manifests/longhorn-backup/prometheus-rules.yaml"
         self.check_rules(rule, "longhorn-backup.test.yml")
