@@ -4,6 +4,7 @@
 # This playbook is run once after ArgoCD has synced the RecurringJob CRDs.
 # It is idempotent — kubectl label --overwrite is safe to re-run at any time.
 #
+# Longhorn copies tier labels from a PVC only when it is the recurring job source.
 # Tier A (7-day snapshot / 4-week backup — data PVCs, source of truth):
 #   Gitea, Loki, Mosquitto, Home Assistant, Node-RED, InfluxDB, Frigate clips,
 #   Authentik PostgreSQL
@@ -28,6 +29,7 @@
     - name: Label Tier A PVCs by name
       ansible.builtin.command: >
         kubectl label pvc {{ item.name }} -n {{ item.namespace }}
+        recurring-job.longhorn.io/source=enabled
         recurring-job-group.longhorn.io/tier-a=enabled
         --overwrite
       loop:
@@ -53,6 +55,7 @@
     - name: Label Loki PVC (Tier A)
       ansible.builtin.command: >
         kubectl label pvc {{ loki_pvc_name.stdout }} -n monitoring
+        recurring-job.longhorn.io/source=enabled
         recurring-job-group.longhorn.io/tier-a=enabled
         --overwrite
       register: label_loki
@@ -69,6 +72,7 @@
     - name: Label Home Assistant PVC (Tier A)
       ansible.builtin.command: >
         kubectl label pvc {{ ha_pvc_name.stdout }} -n home-automation
+        recurring-job.longhorn.io/source=enabled
         recurring-job-group.longhorn.io/tier-a=enabled
         --overwrite
       register: label_ha
@@ -85,6 +89,7 @@
     - name: Label Node-RED PVC (Tier A)
       ansible.builtin.command: >
         kubectl label pvc {{ nodered_pvc_name.stdout }} -n home-automation
+        recurring-job.longhorn.io/source=enabled
         recurring-job-group.longhorn.io/tier-a=enabled
         --overwrite
       register: label_nodered
@@ -101,6 +106,7 @@
     - name: Label InfluxDB PVC (Tier A)
       ansible.builtin.command: >
         kubectl label pvc {{ influxdb_pvc_name.stdout }} -n home-automation
+        recurring-job.longhorn.io/source=enabled
         recurring-job-group.longhorn.io/tier-a=enabled
         --overwrite
       register: label_influxdb
@@ -119,6 +125,7 @@
     - name: Label Prometheus PVC (Tier B)
       ansible.builtin.command: >
         kubectl label pvc {{ prometheus_pvc_name.stdout }} -n monitoring
+        recurring-job.longhorn.io/source=enabled
         recurring-job-group.longhorn.io/tier-b=enabled
         --overwrite
       register: label_prometheus
@@ -135,6 +142,7 @@
     - name: Label Alertmanager PVC (Tier B)
       ansible.builtin.command: >
         kubectl label pvc {{ alertmanager_pvc_name.stdout }} -n monitoring
+        recurring-job.longhorn.io/source=enabled
         recurring-job-group.longhorn.io/tier-b=enabled
         --overwrite
       register: label_alertmanager
@@ -151,6 +159,7 @@
     - name: Label Grafana PVC (Tier B)
       ansible.builtin.command: >
         kubectl label pvc {{ grafana_pvc_name.stdout }} -n monitoring
+        recurring-job.longhorn.io/source=enabled
         recurring-job-group.longhorn.io/tier-b=enabled
         --overwrite
       register: label_grafana
@@ -175,4 +184,4 @@
           - "  {{ prometheus_pvc_name.stdout }} (monitoring)"
           - "  {{ alertmanager_pvc_name.stdout }} (monitoring)"
           - "  {{ grafana_pvc_name.stdout }} (monitoring)"
-          - "Verify with: kubectl get pvc -A --show-labels | grep recurring-job-group"
+          - "Verify with: kubectl -n longhorn-system get volumes.longhorn.io -L recurring-job-group.longhorn.io/tier-a,recurring-job-group.longhorn.io/tier-b"

@@ -1,4 +1,14 @@
 ---
+- name: Prevent the general installer from skipping upgrade stages
+  ansible.builtin.import_tasks: release.yml
+  run_once: true
+
+- name: Require staged upgrades for existing releases
+  ansible.builtin.assert:
+    that: cm_current in ['', cert_manager_version]
+    fail_msg: Use playbooks/cluster/cert-manager-upgrade.yml for an existing older release.
+  run_once: true
+
 - name: Add jetstack Helm repo
   ansible.builtin.command: helm repo add jetstack https://charts.jetstack.io
   register: helm_repo_add

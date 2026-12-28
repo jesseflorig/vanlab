@@ -11,6 +11,7 @@ spec:
   commonName: fleet1-lan-ca
   secretName: "{{ pki_ca_secret_name }}"
   privateKey:
+    rotationPolicy: Never
     algorithm: RSA
     size: 4096
   duration: "{{ pki_ca_duration }}"
