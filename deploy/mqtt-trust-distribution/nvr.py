@@ -18,6 +18,7 @@ ACTIVE = Path("/var/lib/frigate/config/certs/ca.crt")
 
 def fetch():
     context = ssl.create_default_context(cafile="/etc/vanlab-mqtt/fleet1-lan.crt")
+    context.load_cert_chain("/etc/vanlab-mqtt/feed.crt", "/etc/vanlab-mqtt/feed.key")
     conn = http.client.HTTPSConnection(HOST, 30443, context=context, timeout=8)
     try:
         conn.request("GET", "/.well-known/vanlab/mqtt-ca.crt")

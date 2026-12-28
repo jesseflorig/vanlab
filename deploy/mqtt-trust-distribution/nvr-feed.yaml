@@ -1,4 +1,21 @@
-# Optional private delivery. Separate approval after verifying source preservation.
+# HTTPS only. The MQTT TCP listener remains a separate passthrough route.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: mqtt-public-feed, namespace: home-automation}
+spec:
+  podSelector:
+    matchLabels: {app: mqtt-public-feed}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: traefik}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-traefik
+      ports: [{protocol: TCP, port: 8080}]
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata: {name: mqtt-public-feed, namespace: home-automation}
@@ -68,20 +85,24 @@ spec:
   ports: [{port: 8080, targetPort: 8080}]
 ---
 apiVersion: traefik.io/v1alpha1
-kind: Middleware
+kind: TLSOption
 metadata: {name: mqtt-public-nvr, namespace: home-automation}
 spec:
-  ipAllowList:
-    sourceRange: [10.1.10.11/32]
+  minVersion: VersionTLS12
+  sniStrict: true
+  clientAuth:
+    secretNames: [mqtt-feed-nvr-public]
+    clientAuthType: RequireAndVerifyClientCert
 ---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata: {name: mqtt-public-feed, namespace: home-automation}
 spec:
   entryPoints: [websecure]
-  tls: {}
+  tls:
+    options:
+      name: mqtt-public-nvr
   routes:
     - kind: Rule
       match: Host(`mqtt.fleet1.lan`) && Method(`GET`) && Path(`/.well-known/vanlab/mqtt-ca.crt`)
-      middlewares: [{name: mqtt-public-nvr}]
       services: [{name: mqtt-public-feed, port: 8080}]

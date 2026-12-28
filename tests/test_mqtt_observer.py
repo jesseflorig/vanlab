@@ -137,11 +137,20 @@ class ObserverTests(unittest.TestCase):
         self.assertNotIn("--apply", (root / "vanlab-mqtt-trust.service").read_text())
         resources = yaml.safe_load((root / "kustomization.yaml").read_text())["resources"]
         self.assertNotIn("nvr-feed.yaml", resources)
-        feed, service, middleware, route = yaml.safe_load_all((root / "nvr-feed.yaml").read_text())
+        policy, feed, service, tls, route = yaml.safe_load_all((root / "nvr-feed.yaml").read_text())
         self.assertFalse(feed["spec"]["template"]["spec"]["automountServiceAccountToken"])
-        self.assertEqual(middleware["spec"]["ipAllowList"]["sourceRange"], ["10.1.10.11/32"])
-        self.assertEqual(route["spec"]["routes"][0]["middlewares"][0]["name"],
-                         middleware["metadata"]["name"])
+        self.assertEqual(policy["spec"]["podSelector"], feed["spec"]["selector"])
+        source, = policy["spec"]["ingress"][0]["from"]
+        self.assertEqual(source["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"],
+                         "traefik")
+        self.assertEqual(source["podSelector"]["matchLabels"]["app.kubernetes.io/name"], "traefik")
+        self.assertEqual(tls["spec"]["clientAuth"], {
+            "clientAuthType": "RequireAndVerifyClientCert", "secretNames": ["mqtt-feed-nvr-public"]})
+        self.assertTrue(tls["spec"]["sniStrict"])
+        self.assertEqual(route["spec"]["tls"]["options"]["name"], tls["metadata"]["name"])
+        self.assertEqual(route["spec"]["entryPoints"], ["websecure"])
+        self.assertIn("Method(`GET`) && Path(`/.well-known/vanlab/mqtt-ca.crt`)",
+                      route["spec"]["routes"][0]["match"])
         self.assertEqual(service["spec"].get("type", "ClusterIP"), "ClusterIP")
 
     def test_rollout_and_rollback(self):
