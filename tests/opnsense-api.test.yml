@@ -1,0 +1,55 @@
+rule_files: [rules.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="opnsense-exporter",instance="api"}'
+        values: '1+0x10'
+      - series: 'opnsense_up{job="opnsense-exporter",instance="api"}'
+        values: '0+0x10'
+      - series: 'opnsense_services_status{job="opnsense-exporter",instance="api",name="pf"}'
+        values: '1 0 0 0 0 1 1 1 1 1'
+      - series: 'opnsense_services_status{job="opnsense-exporter",instance="api",name="unbound"}'
+        values: '1+0x4 stale _ _ _ 1'
+      - series: 'opnsense_services_status{job="opnsense-exporter",instance="api",name="configd"}'
+        values: '1+0x10'
+      - series: 'opnsense_services_status{job="opnsense-exporter",instance="api",name="openssh"}'
+        values: '1+0x10'
+      - series: 'opnsense_services_status{job="opnsense-exporter",instance="api",name="routing"}'
+        values: '1+0x10'
+    alert_rule_test:
+      - {eval_time: 4m, alertname: OpnsenseExporterDown, exp_alerts: []}
+      - {eval_time: 4m, alertname: OpnsenseServiceDataMissing, exp_alerts: []}
+      - eval_time: 4m
+        alertname: OpnsenseServiceDown
+        exp_alerts:
+          - exp_labels: {job: opnsense-exporter, instance: api, name: pf, namespace: monitoring, severity: critical}
+            exp_annotations: {summary: 'OPNsense service pf has reported down for three minutes.'}
+      - {eval_time: 5m, alertname: OpnsenseServiceDown, exp_alerts: []}
+      - eval_time: 8m
+        alertname: OpnsenseServiceDataMissing
+        exp_alerts:
+          - exp_labels: {job: opnsense-exporter, instance: api, namespace: monitoring, severity: warning}
+            exp_annotations: {summary: 'OPNsense service data is incomplete. Check API access and the services collector.'}
+      - {eval_time: 9m, alertname: OpnsenseServiceDataMissing, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - series: 'up{job="opnsense-exporter",instance="api"}'
+        values: '0 0 0 0 1'
+      - series: 'opnsense_interfaces_output_errors_total{job="opnsense-exporter",device="lagg0"}'
+        values: '12+0x4 32+0x12'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: OpnsenseExporterDown
+        exp_alerts:
+          - exp_labels: {job: opnsense-exporter, instance: api, namespace: monitoring, severity: critical}
+            exp_annotations: {summary: 'OPNsense exporter unavailable. Check the cluster scrape target.'}
+      - {eval_time: 3m, alertname: OpnsenseServiceDataMissing, exp_alerts: []}
+      - {eval_time: 4m, alertname: OpnsenseExporterDown, exp_alerts: []}
+      - {eval_time: 4m, alertname: OpnsenseInterfaceErrors, exp_alerts: []}
+      - eval_time: 7m
+        alertname: OpnsenseInterfaceErrors
+        exp_alerts:
+          - exp_labels: {job: opnsense-exporter, device: lagg0, namespace: monitoring, severity: warning}
+            exp_annotations: {summary: 'OPNsense interface lagg0 has elevated input or output errors.'}
+      - {eval_time: 16m, alertname: OpnsenseInterfaceErrors, exp_alerts: []}

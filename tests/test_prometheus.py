@@ -1,5 +1,6 @@
 """Use Ansible's Python with Helm and promtool on PATH. No cluster required."""
 from pathlib import Path
+import json
 import re
 import subprocess
 import tempfile
@@ -81,6 +82,27 @@ class PrometheusTest(unittest.TestCase):
 
     def test_etcd_rule(self):
         self.check_rules(ROLE / "files/etcd.yaml", "etcd.test.yml")
+
+    def test_opnsense_dashboard(self):
+        path = ROOT / "manifests/monitoring/exporter/dashboard-configmap.yaml"
+        dashboard = json.loads(yaml.safe_load(path.read_text())["data"]["opnsense-exporter.json"])
+        panels = {p["title"]: p for p in dashboard["panels"]}
+        errors = panels["[TOTAL] Errors By Interface"]["targets"]
+        self.assertEqual([t["expr"].split("{")[0] for t in errors], [
+            "opnsense_interfaces_input_errors_total", "opnsense_interfaces_output_errors_total"
+        ])
+        self.assertIn("opnsense_up", panels["OPNsense API collection"]["targets"][0]["expr"])
+
+    def test_opnsense_rules(self):
+        directory = ROOT / "deploy/opnsense-monitoring"
+        mobile = yaml.safe_load((directory / "mobile.yaml").read_text())["spec"]
+        pattern = mobile["route"]["matchers"][0]["value"]
+        self.assertFalse(re.fullmatch(pattern, "OpnsenseUnknown"))
+        self.assertTrue(mobile["receivers"][0]["webhookConfigs"][0]["sendResolved"])
+        for rule in yaml.safe_load((directory / "api-rules.yaml").read_text())["spec"]["groups"][0]["rules"]:
+            self.assertTrue(re.fullmatch(pattern, rule["alert"]))
+            self.assertEqual(rule["labels"]["namespace"], "monitoring")
+        self.check_rules(directory / "api-rules.yaml", "opnsense-api.test.yml")
 
     def test_nvr_rules(self):
         directory = ROOT / "manifests/monitoring/exporter"
