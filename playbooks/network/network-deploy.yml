@@ -766,10 +766,14 @@
         force_basic_auth: true
         validate_certs: "{{ opnsense_api_verify_ssl }}"
         body_format: json
-        body: {}
+        body: {current: 1, rowCount: -1}
         return_content: true
         status_code: [200]
       register: existing_dnat_rules
+      tags: [tailscale-https]
+      check_mode: false
+      changed_when: false
+      no_log: true
 
     - name: Find the managed LAN HTTPS redirect
       ansible.builtin.set_fact:
@@ -983,5 +987,86 @@
         not fleet1_lan_mqtts_dnat_exists or
         not vlan50_https_dnat_exists or not vlan50_mqtts_dnat_exists
       changed_when: dnat_apply_result.json.status | default('') == 'ok'
+
+    # Edge performs subnet SNAT. Do not redirect other VLAN 10 clients.
+    - name: Route edge HTTPS to the Traefik NodePort
+      tags: [tailscale-https]
+      vars:
+        edge_name: "fleet1.lan HTTPS from Tailscale edge"
+        edge_rules: "{{ existing_dnat_rules.json.rows | selectattr('descr', 'equalto', edge_name) | list }}"
+        edge_candidates: "{{ existing_dnat_rules.json.rows | selectattr('interface', 'equalto', 'opt1') | list }}"
+      block:
+        - name: Stop for review on duplicate or unfamiliar VLAN 10 redirects
+          ansible.builtin.assert:
+            that:
+              - edge_rules | length <= 1
+              - edge_candidates == edge_rules
+              # OPNsense also returns automatic bypass rows outside its editable total.
+              - >-
+                existing_dnat_rules.json.rows | map(attribute='uuid', default='')
+                | select('match', '^[a-f0-9-]{36}$') | list | length == existing_dnat_rules.json.total | int
+
+        - name: Verify the managed rule has not drifted
+          ansible.builtin.assert:
+            that:
+              - item.interface == 'opt1' and item.protocol == 'tcp' and item.ipprotocol == 'inet'
+              - item.disabled == '0' and item.nordr == '0'
+              - item['source.network'] == '10.1.10.10/32' and item['source.not'] == '0'
+              - item['destination.network'] == '10.1.20.11/32' and item['destination.not'] == '0'
+              - item['destination.port'] == '443'
+              - item.target == '10.1.20.11' and item['local-port'] == '30443'
+          loop: "{{ edge_rules }}"
+          no_log: true
+
+        - name: Preview edge-only TCP 443 redirect to 10.1.20.11 port 30443
+          ansible.builtin.debug:
+            msg: "{{ 'Create one redirect and apply DNAT' if not edge_rules else 'No change' }}"
+          changed_when: edge_rules | length == 0
+          when: ansible_check_mode
+
+        - name: Create only the edge HTTPS redirect
+          ansible.builtin.uri:
+            url: "{{ opnsense_api_base }}/firewall/d_nat/addRule"
+            method: POST
+            url_username: "{{ opnsense_api_key }}"
+            url_password: "{{ opnsense_api_secret }}"
+            force_basic_auth: true
+            validate_certs: "{{ opnsense_api_verify_ssl }}"
+            body_format: json
+            body:
+              rule:
+                disabled: "0"
+                nordr: "0"
+                interface: opt1
+                ipprotocol: inet
+                protocol: tcp
+                source: {network: "10.1.10.10/32", not: "0"}
+                destination: {network: "10.1.20.11/32", port: "443", not: "0"}
+                target: "10.1.20.11"
+                local-port: "30443"
+                descr: "{{ edge_name }}"
+                log: "0"
+                nosync: "0"
+          register: edge_create
+          when: not ansible_check_mode and edge_rules | length == 0
+          failed_when: edge_create.json.result | default('') != 'saved'
+          changed_when: true
+          no_log: true
+
+        - name: Apply the new edge redirect
+          ansible.builtin.uri:
+            url: "{{ opnsense_api_base }}/firewall/d_nat/apply"
+            method: POST
+            url_username: "{{ opnsense_api_key }}"
+            url_password: "{{ opnsense_api_secret }}"
+            force_basic_auth: true
+            validate_certs: "{{ opnsense_api_verify_ssl }}"
+            body_format: json
+            body: {}
+          register: edge_apply
+          when: not ansible_check_mode and edge_create is changed
+          failed_when: edge_apply.json.status | default('') != 'ok'
+          changed_when: true
+          no_log: true
 
 
