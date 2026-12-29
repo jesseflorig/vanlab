@@ -2,8 +2,28 @@
 - name: Require a dedicated HTTPS Loki push URL
   ansible.builtin.assert:
     that:
-      - nvr_loki_push_url is match('^https://[a-zA-Z0-9.-]+(:[0-9]+)?/loki/api/v1/push$')
+      - nvr_loki_push_url == 'https://nvr-loki.fleet1.lan:30443/loki/api/v1/push'
     fail_msg: Configure the restricted Loki endpoint before selecting nvr-logs.
+
+- name: Check the enrolled writer before installing packages
+  ansible.builtin.command: openssl x509 -in /etc/vanlab-loki/writer.crt -noout -checkend 2592000
+  check_mode: false
+  changed_when: false
+
+- name: Require a successful authenticated empty push before installing Alloy
+  ansible.builtin.uri:
+    url: "{{ nvr_loki_push_url }}"
+    method: POST
+    ca_path: /etc/vanlab-mqtt/fleet1-lan.crt
+    client_cert: /etc/vanlab-loki/writer.crt
+    client_key: /etc/vanlab-loki/writer.key
+    follow_redirects: none
+    use_proxy: false
+    use_netrc: false
+    body_format: json
+    body: {streams: []}
+    status_code: 204
+  when: not ansible_check_mode
 
 - name: Fetch the Grafana repository key
   ansible.builtin.get_url:
@@ -29,7 +49,7 @@
     - name: Grant Alloy journal access
       ansible.builtin.user:
         name: alloy
-        groups: systemd-journal
+        groups: [systemd-journal, nvr-loki]
         append: true
       notify: Restart alloy
 

@@ -1,0 +1,145 @@
+---
+- name: Enroll a dedicated NVR log writer
+  hosts: nvr
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Reserve the log writer group
+      ansible.builtin.group:
+        name: nvr-loki
+        system: true
+
+    - name: Keep the client identity under root control
+      ansible.builtin.file:
+        path: /etc/vanlab-loki
+        state: directory
+        owner: root
+        group: nvr-loki
+        mode: "0750"
+      when: not ansible_check_mode
+
+    - name: Verify the installed public Fleet1 CA
+      ansible.builtin.stat:
+        path: /etc/vanlab-mqtt/fleet1-lan.crt
+        checksum_algorithm: sha256
+      register: lan_ca
+      failed_when: lan_ca.stat.checksum | default('') != '7fae412a1965c64c507005479bb9915e92d4a9e3dd10fcfb6962859287819d1d'
+
+    - name: Check for existing writer credentials
+      ansible.builtin.stat:
+        path: "/etc/vanlab-loki/writer.{{ item }}"
+        get_checksum: false
+        get_mime: false
+      loop: [key, crt]
+      register: writer_files
+
+    - name: Refuse partial or unsafe credential pairs
+      ansible.builtin.assert:
+        that:
+          - writer_files.results[0].stat.exists == writer_files.results[1].stat.exists
+          - not writer_files.results[0].stat.exists or
+            (writer_files.results[0].stat.isreg and writer_files.results[1].stat.isreg and
+            writer_files.results[0].stat.uid == 0 and writer_files.results[1].stat.uid == 0 and
+            (writer_files.results[0].stat.mode == '0600' or
+            (writer_files.results[0].stat.mode == '0640' and writer_files.results[0].stat.gr_name == 'nvr-loki')))
+
+    - name: Generate a dedicated non-CA client identity on the NVR only
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - req
+          - -new
+          - -x509
+          - -newkey
+          - ec
+          - -pkeyopt
+          - ec_paramgen_curve:prime256v1
+          - -noenc
+          - -days
+          - "1095"
+          - -subj
+          - /CN=vanlab-nvr-writer
+          - -addext
+          - basicConstraints=critical,CA:FALSE
+          - -addext
+          - keyUsage=critical,digitalSignature
+          - -addext
+          - extendedKeyUsage=clientAuth
+          - -keyout
+          - /etc/vanlab-loki/writer.key
+          - -out
+          - /etc/vanlab-loki/writer.crt
+        creates: /etc/vanlab-loki/writer.key
+      no_log: true
+
+    - name: Enroll the public certificate without replacing existing trust
+      when: not ansible_check_mode
+      block:
+        - name: Verify the key matches the certificate and has at least 30 days left
+          ansible.builtin.shell: |
+            set -eo pipefail
+            cd /etc/vanlab-loki
+            test "$(stat -c %u writer.key)" = 0
+            openssl x509 -in writer.crt -noout -ext basicConstraints | grep -q 'CA:FALSE'
+            openssl x509 -in writer.crt -noout -subject -nameopt RFC2253 | grep -Fx 'subject=CN=vanlab-nvr-writer'
+            openssl x509 -in writer.crt -checkend 2592000 -noout
+            openssl verify -purpose sslclient -CAfile writer.crt writer.crt
+            cmp <(openssl x509 -in writer.crt -noout -pubkey) <(openssl pkey -in writer.key -pubout)
+          args:
+            executable: /bin/bash
+          changed_when: false
+          no_log: true
+
+        - name: Permit only the dedicated group to read the private key
+          ansible.builtin.file:
+            path: /etc/vanlab-loki/writer.key
+            owner: root
+            group: nvr-loki
+            mode: "0640"
+
+        - name: Make the public client certificate readable to Alloy
+          ansible.builtin.file:
+            path: /etc/vanlab-loki/writer.crt
+            owner: root
+            group: nvr-loki
+            mode: "0640"
+
+        - name: Read only the public client certificate
+          ansible.builtin.slurp:
+            src: /etc/vanlab-loki/writer.crt
+          register: writer_public
+
+        - name: Pin the NVR certificate in the route namespace
+          delegate_to: "{{ groups['servers'][0] }}"
+          environment:
+            KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+          block:
+            - name: Check for existing public identity
+              ansible.builtin.command: >-
+                kubectl -n monitoring get secret nvr-loki-public
+                --ignore-not-found -o json
+              changed_when: false
+              no_log: true
+              register: pinned
+
+            - name: Stop if an existing identity differs
+              ansible.builtin.assert:
+                that:
+                  - "(pinned.stdout | from_json).data == {'ca.crt': writer_public.content}"
+                  - (pinned.stdout | from_json).immutable | default(false)
+              no_log: true
+              when: pinned.stdout | length > 0
+
+            - name: Create immutable public-only trust
+              ansible.builtin.command:
+                cmd: kubectl create -f -
+                stdin: |
+                  apiVersion: v1
+                  kind: Secret
+                  metadata: {name: nvr-loki-public, namespace: monitoring}
+                  immutable: true
+                  type: Opaque
+                  data:
+                    ca.crt: "{{ writer_public.content }}"
+              when: pinned.stdout | length == 0
+              no_log: true

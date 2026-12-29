@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OPENSSL = Path("/opt/homebrew/opt/openssl/bin/openssl")
 
 
-def issue(directory, server=False):
+def issue(directory, server=False, hostname="mqtt.fleet1.lan"):
     tasks = yaml.safe_load((ROOT / "playbooks/nvr/mqtt-trust.yml").read_text())[0]["tasks"]
     command, = [task["ansible.builtin.command"]["argv"] for task in tasks
                 if task["name"].startswith("Generate a dedicated")]
@@ -22,13 +22,13 @@ def issue(directory, server=False):
         argv[0] = str(OPENSSL)
     if server:
         argv[argv.index("extendedKeyUsage=clientAuth")] = "extendedKeyUsage=serverAuth"
-        argv.extend(["-addext", "subjectAltName=DNS:mqtt.fleet1.lan"])
+        argv.extend(["-addext", "subjectAltName=DNS:" + hostname])
     directory.mkdir()
     subprocess.run(argv, cwd=directory, check=True, capture_output=True)
     return directory / "feed.crt", directory / "feed.key"
 
 
-def accepted(server, client):
+def accepted(server, client, hostname="mqtt.fleet1.lan"):
     left, right = socket.socketpair()
     left.settimeout(3)
     right.settimeout(3)
@@ -44,7 +44,7 @@ def accepted(server, client):
     with left, right, ThreadPoolExecutor(max_workers=1) as pool:
         result = pool.submit(serve)
         try:
-            with client.wrap_socket(right, server_hostname="mqtt.fleet1.lan") as tls:
+            with client.wrap_socket(right, server_hostname=hostname) as tls:
                 data = tls.recv(2)
         except (ssl.SSLError, ConnectionResetError):
             data = b""
