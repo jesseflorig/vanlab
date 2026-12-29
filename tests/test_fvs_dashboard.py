@@ -27,3 +27,13 @@ class DashboardRegistrationTest(unittest.TestCase):
         policy = app["spec"]["syncPolicy"]
         self.assertTrue(policy["automated"]["selfHeal"])
         self.assertIn("CreateNamespace=true", policy["syncOptions"])
+
+    def test_placeholder_keeps_only_the_public_host(self):
+        manifest = ROOT / "manifests/static-site/static-site.yaml"
+        ingress, = [doc for doc in yaml.safe_load_all(manifest.read_text())
+                    if doc and doc["kind"] == "Ingress"]
+        rule, = ingress["spec"]["rules"]
+        self.assertEqual(rule["host"], "fleet1.cloud")
+        path, = rule["http"]["paths"]
+        self.assertEqual(path["path"], "/")
+        self.assertEqual(path["backend"]["service"], {"name": "static-site", "port": {"number": 80}})
