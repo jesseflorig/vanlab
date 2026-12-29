@@ -1,0 +1,14 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: edge-exporter
+  namespace: monitoring
+spec:
+  secretName: edge-exporter-tls
+  issuerRef: {kind: ClusterIssuer, name: fleet1-lan-ca}
+  ipAddresses: ["10.1.10.10"]
+  duration: 8760h
+  renewBefore: 2160h
+  privateKey:
+    rotationPolicy: Always
+  usages: [digital signature, key encipherment, server auth]

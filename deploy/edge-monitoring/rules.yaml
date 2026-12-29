@@ -1,0 +1,58 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: edge-host-alerts
+  namespace: monitoring
+  labels: {release: kube-prometheus-stack}
+spec:
+  groups:
+    - name: edge.host
+      rules:
+        - alert: EdgeHostDown
+          expr: |
+            up{job="edge-node-exporter",instance="10.1.10.10:9100"} == 0 or absent(up{job="edge-node-exporter",instance="10.1.10.10:9100"})
+          for: 2m
+          labels: {namespace: monitoring, severity: critical}
+          annotations:
+            summary: 'Edge metrics unavailable. Check power, network, TLS and exporter.'
+        - alert: EdgeHealthMissing
+          expr: |
+            (up{job="edge-node-exporter"} == 1) unless on(instance) (
+              (vanlab_edge_sample_timestamp_seconds{job="edge-node-exporter"} > time() - 180)
+              and on(instance) (count by(instance) (vanlab_edge_service_up{job="edge-node-exporter",service=~"ssh|tailscale|cloudflared"}) == 3)
+              and on(instance) vanlab_edge_certificate_expiry_seconds{job="edge-node-exporter"}
+            )
+          for: 2m
+          labels: {namespace: monitoring, severity: critical}
+          annotations:
+            summary: 'Edge service checks are incomplete or stale. Check the health timer.'
+        - alert: EdgeServiceDown
+          expr: |
+            (vanlab_edge_service_up{job="edge-node-exporter"} == 0)
+            and on(instance) (up{job="edge-node-exporter"} == 1)
+            and on(instance) (vanlab_edge_sample_timestamp_seconds{job="edge-node-exporter"} > time() - 180)
+          for: 3m
+          labels: {namespace: monitoring, severity: critical}
+          annotations:
+            summary: 'Edge {{ $labels.service }} check failed for three minutes.'
+        - alert: EdgeRootDiskLow
+          expr: |
+            min by(instance) (node_filesystem_avail_bytes{job="edge-node-exporter",mountpoint="/"} / node_filesystem_size_bytes{job="edge-node-exporter",mountpoint="/"}) < 0.25
+          for: 5m
+          labels: {namespace: monitoring, severity: warning}
+          annotations:
+            summary: 'Edge root disk has less than 25% free.'
+        - alert: EdgeMemoryHigh
+          expr: |
+            node_memory_MemAvailable_bytes{job="edge-node-exporter"} / node_memory_MemTotal_bytes{job="edge-node-exporter"} < 0.1
+          for: 10m
+          labels: {namespace: monitoring, severity: warning}
+          annotations:
+            summary: 'Edge available memory has stayed below 10%.'
+        - alert: EdgeCertificateExpiring
+          expr: |
+            vanlab_edge_certificate_expiry_seconds{job="edge-node-exporter"} - time() < 30 * 86400
+          for: 15m
+          labels: {namespace: monitoring, severity: warning}
+          annotations:
+            summary: 'Edge exporter certificate expires within 30 days. Refresh the host copy.'

@@ -1,0 +1,17 @@
+[Unit]
+Description=Sample edge connectivity for node exporter
+
+[Service]
+Type=oneshot
+User=prometheus
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/vanlab-edge-health.py /etc/vanlab-edge/tls.crt
+TimeoutStartSec=25
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/prometheus/edge
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost 10.1.10.10

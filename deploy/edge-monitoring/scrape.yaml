@@ -1,0 +1,17 @@
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: edge-node-exporter
+  namespace: monitoring
+  labels: {release: kube-prometheus-stack}
+spec:
+  jobName: edge-node-exporter
+  staticConfigs:
+    - targets: ["10.1.10.10:9100"]
+  scheme: HTTPS
+  tlsConfig:
+    minVersion: TLS12
+    ca:
+      secret: {name: edge-exporter-tls, key: ca.crt}
+  scrapeInterval: 30s
+  scrapeTimeout: 10s
