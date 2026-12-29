@@ -46,10 +46,15 @@ argocd_admin_password_bcrypt: <ARGOCD_ADMIN_PASSWORD_BCRYPT_HASH>
 gitea_argocd_token: <GITEA_ARGOCD_PAT_TOKEN>
 
 # ArgoCD applications (used by services-deploy.yml → argocd-bootstrap role)
-# Each entry registers a GitOps app synced from the vanlab repo in Gitea.
+# Each entry registers a GitOps app synced from its specified Gitea repository.
 # home-automation-prereqs and home-automation-apps require seal-secrets.yml to
 # have been run and committed before registering (see README — Sealed Secrets).
 argocd_apps:
+  - name: fvs-dashboard
+    repo: gitadmin/fvs-dashboard.git
+    path: "."
+    namespace: fvs-dashboard
+    revision: deploy
   - name: static-site
     repo: gitadmin/vanlab.git
     path: manifests/static-site
