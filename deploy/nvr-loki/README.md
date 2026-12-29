@@ -44,12 +44,34 @@ Grafana with `{job="nvr-host"}`. Compare a known systemd event timestamp with
 Loki within 60 seconds. An ordinary logger message is filtered out. Check
 Frigate and NVR metrics again. The initial journal lookback is five minutes.
 
+## Verified deployment — December 28, 2026 Eastern
+
+The dedicated DNS record resolves to Traefik. No firewall change was needed.
+Missing and untrusted client certificates failed the TLS handshake. GET on
+the push path and POST to the query, trailing-slash and suffix paths returned
+404. Loki returned 422 for an empty batch and 204 for a synthetic entry.
+
+Alloy 1.23.0 passed validation as the service user. Loki received the systemd
+and kernel markers within seconds. A read-only Grafana datasource query
+returned three matching entries, including one kernel marker. Frigate kept
+recording on four cameras and all 54 Prometheus targets remained up.
+
 ## Maintenance and rollback
+
+The first writer expires 2029-12-28 at 02:04:08 UTC. Begin by November 27,
+2029 Eastern. This identity is separate from the MQTT feed certificate.
 
 Check expiry monthly with `openssl x509 -in /etc/vanlab-loki/writer.crt -noout -enddate`.
 Start rotation at least 30 days before expiry. Use a second identity and a
 separately named immutable public pin, temporarily trust both, verify the new
 writer, then retire the old pin with approval. Rotation is manual.
+
+The enrollment play refuses to overwrite an existing pin. For rotation,
+stage the replacement under a new filename and pin name. Add that pin to
+the TLSOption alongside the current pin before switching Alloy. Validate
+the new pair and test a push with it. Update the managed paths and enrollment
+references together. Keep the previous pair available for rollback until
+Grafana confirms delivery. Recheck the live expiry and update the calendar.
 
 For rollback stop and disable only the dedicated NVR Alloy service, then remove
 the NVR IngressRoute before its TLSOption. Never remove the TLSOption first.
