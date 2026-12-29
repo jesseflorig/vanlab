@@ -26,10 +26,11 @@ description: "Task list for NVR Host Monitoring and Alerting"
   changes on its repeat run.
 - [ ] Verify Grafana dashboard rendering. CPU, memory, disk and uptime
   metrics were confirmed in Prometheus.
-- [ ] Provide a restricted HTTPS Loki push endpoint before deploying Alloy
-  separately. The existing HTTPS route was unreachable from the NVR.
-- [ ] Investigate the half-configured Hailo PCIe driver separately. The
-  exporter was installed with targeted dpkg to avoid retrying driver setup.
+- [x] Repaired the Hailo package and verified signed DKMS builds for the
+  running and next kernels. All four cameras resumed after a 38–39 second
+  gap. The next kernel has not been boot-tested. See Gitea PR 118.
+- [x] Deployed Alloy separately. The [log ingestion runbook](../../deploy/nvr-loki/README.md)
+  covers verification, manual certificate rotation and rollback.
 
 ## Original planning checklist (historical)
 

@@ -69,6 +69,7 @@
       - hostname: node-red
       - hostname: alertmanager
       - hostname: loki
+      - hostname: nvr-loki
       - hostname: prometheus
       - hostname: traefik
       - hostname: vault

@@ -4,11 +4,20 @@
 loki.source.journal "nvr_journal" {
   forward_to = [loki.write.loki_push.receiver]
 
-  relabel_rules = loki.relabel.nvr_labels.rules
+  max_age = "5m"
+  relabel_rules = discovery.relabel.nvr_labels.rules
+  labels = { job = "nvr-host", host = "nvr-host" }
 }
 
-loki.relabel "nvr_labels" {
-  forward_to = []
+discovery.relabel "nvr_labels" {
+  targets = []
+
+  // Only kernel messages and PID 1 service lifecycle events.
+  rule {
+    source_labels = ["__journal__transport", "__journal__pid"]
+    regex = "kernel;.*|.*;1"
+    action = "keep"
+  }
 
   rule {
     source_labels = ["__journal__systemd_unit"]
@@ -24,10 +33,12 @@ loki.relabel "nvr_labels" {
 loki.write "loki_push" {
   endpoint {
     url = "{{ nvr_loki_push_url }}"
-  }
-
-  external_labels = {
-    job  = "nvr-host",
-    host = "nvr-host",
+    follow_redirects = false
+    tls_config {
+      ca_file = "/etc/vanlab-mqtt/fleet1-lan.crt"
+      cert_file = "/etc/vanlab-loki/writer.crt"
+      key_file = "/etc/vanlab-loki/writer.key"
+      server_name = "nvr-loki.fleet1.lan"
+    }
   }
 }
