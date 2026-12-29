@@ -1,0 +1,43 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: opnsense-api-alerts
+  namespace: monitoring
+  labels: {release: kube-prometheus-stack}
+spec:
+  groups:
+    - name: opnsense.api
+      rules:
+        - alert: OpnsenseExporterDown
+          expr: |
+            (up{job="opnsense-exporter"} == 0) or absent(up{job="opnsense-exporter"})
+          for: 3m
+          labels: {namespace: monitoring, severity: critical}
+          annotations:
+            summary: 'OPNsense exporter unavailable. Check the cluster scrape target.'
+        - alert: OpnsenseServiceDataMissing
+          expr: |
+            (up{job="opnsense-exporter"} == 1) unless on(instance)
+            (count by(instance) (
+              max by(instance, name) (opnsense_services_status{job="opnsense-exporter",name=~"pf|configd|unbound|routing|openssh"})
+            ) == 5)
+          for: 3m
+          labels: {namespace: monitoring, severity: warning}
+          annotations:
+            summary: 'OPNsense service data is incomplete. Check API access and the services collector.'
+        - alert: OpnsenseServiceDown
+          expr: |
+            (opnsense_services_status{job="opnsense-exporter",name=~"pf|configd|unbound|routing|openssh"} == 0)
+            and on(instance) (up{job="opnsense-exporter"} == 1)
+          for: 3m
+          labels: {namespace: monitoring, severity: critical}
+          annotations:
+            summary: 'OPNsense service {{ $labels.name }} has reported down for three minutes.'
+        - alert: OpnsenseInterfaceErrors
+          expr: |
+            (increase(opnsense_interfaces_input_errors_total{job="opnsense-exporter"}[10m]) >= 10)
+            or (increase(opnsense_interfaces_output_errors_total{job="opnsense-exporter"}[10m]) >= 10)
+          for: 2m
+          labels: {namespace: monitoring, severity: warning}
+          annotations:
+            summary: 'OPNsense interface {{ $labels.device }} has elevated input or output errors.'

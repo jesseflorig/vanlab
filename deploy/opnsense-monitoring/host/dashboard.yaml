@@ -1,0 +1,310 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opnsense-host-dashboard
+  namespace: monitoring
+  labels: {grafana_dashboard: "1"}
+data:
+  opnsense-host.json: |
+    {
+      "uid": "vanlab-opnsense-host",
+      "title": "OPNsense / Host",
+      "schemaVersion": 39,
+      "refresh": "30s",
+      "time": {
+        "from": "now-1h",
+        "to": "now"
+      },
+      "panels": [
+        {
+          "id": 1,
+          "title": "CPU busy",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "100 * (1 - avg(rate(node_cpu_seconds_total{job=\"opnsense-node-exporter\",mode=\"idle\"}[5m])))",
+              "legendFormat": "CPU busy"
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "title": "Free + inactive RAM",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 6,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "100 * (node_memory_free_bytes{job=\"opnsense-node-exporter\"} + node_memory_inactive_bytes{job=\"opnsense-node-exporter\"}) / node_memory_size_bytes{job=\"opnsense-node-exporter\"}",
+              "legendFormat": "Free + inactive RAM"
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "title": "Root disk used",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "100 * (1 - node_filesystem_avail_bytes{job=\"opnsense-node-exporter\",mountpoint=\"/\"} / node_filesystem_size_bytes{job=\"opnsense-node-exporter\",mountpoint=\"/\"})",
+              "legendFormat": "Root disk used"
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "title": "Uptime",
+          "type": "stat",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 18,
+            "y": 0,
+            "w": 6,
+            "h": 5
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "time() - node_boot_time_seconds{job=\"opnsense-node-exporter\"}",
+              "legendFormat": "Uptime"
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "title": "System load",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 5,
+            "w": 12,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "node_load1{job=\"opnsense-node-exporter\"}",
+              "legendFormat": "1 min"
+            },
+            {
+              "refId": "B",
+              "expr": "node_load5{job=\"opnsense-node-exporter\"}",
+              "legendFormat": "5 min"
+            },
+            {
+              "refId": "C",
+              "expr": "node_load15{job=\"opnsense-node-exporter\"}",
+              "legendFormat": "15 min"
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "title": "CPU temperature",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 5,
+            "w": 12,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "celsius"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "node_cpu_temperature_celsius{job=\"opnsense-node-exporter\"}",
+              "legendFormat": "CPU {{cpu}}"
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "title": "Received traffic",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 13,
+            "w": 12,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bps"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "8 * rate(node_network_receive_bytes_total{job=\"opnsense-node-exporter\"}[5m])",
+              "legendFormat": "{{device}}"
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "title": "Transmitted traffic",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 13,
+            "w": 12,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bps"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "8 * rate(node_network_transmit_bytes_total{job=\"opnsense-node-exporter\"}[5m])",
+              "legendFormat": "{{device}}"
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "title": "Receive drops",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 21,
+            "w": 12,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "pps"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "rate(node_network_receive_drop_total{job=\"opnsense-node-exporter\"}[5m])",
+              "legendFormat": "{{device}}"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "title": "Transmit drops",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 21,
+            "w": 12,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "pps"
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "rate(node_network_transmit_drop_total{job=\"opnsense-node-exporter\"}[5m])",
+              "legendFormat": "{{device}}"
+            }
+          ]
+        }
+      ]
+    }

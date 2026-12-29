@@ -1,0 +1,39 @@
+rule_files: [rules.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="opnsense-node-exporter",instance="router"}'
+        values: '0 0 0 1+0x10'
+      - series: 'node_filesystem_avail_bytes{job="opnsense-node-exporter",instance="router",mountpoint="/"}'
+        values: '24+0x5 25'
+      - series: 'node_filesystem_size_bytes{job="opnsense-node-exporter",instance="router",mountpoint="/"}'
+        values: '100+0x12'
+      - series: 'node_memory_size_bytes{job="opnsense-node-exporter",instance="router"}'
+        values: '100+0x12'
+      - series: 'node_memory_free_bytes{job="opnsense-node-exporter",instance="router"}'
+        values: '2+0x12'
+      - series: 'node_memory_inactive_bytes{job="opnsense-node-exporter",instance="router"}'
+        values: '7+0x12'
+      - series: 'node_memory_swap_used_bytes{job="opnsense-node-exporter",instance="router"}'
+        values: '0 1+0x10 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: OpnsenseHostMetricsDown
+        exp_alerts:
+          - exp_labels: {job: opnsense-node-exporter, instance: router, namespace: monitoring, severity: critical}
+            exp_annotations: {summary: 'OPNsense host metrics unavailable. Check the cluster interface and plugin.'}
+      - {eval_time: 3m, alertname: OpnsenseHostMetricsDown, exp_alerts: []}
+      - eval_time: 5m
+        alertname: OpnsenseRootDiskLow
+        exp_alerts:
+          - exp_labels: {instance: router, namespace: monitoring, severity: warning}
+            exp_annotations: {summary: 'OPNsense root disk has less than 25% free.'}
+      - {eval_time: 6m, alertname: OpnsenseRootDiskLow, exp_alerts: []}
+      - {eval_time: 10m, alertname: OpnsenseMemoryPressure, exp_alerts: []}
+      - eval_time: 11m
+        alertname: OpnsenseMemoryPressure
+        exp_alerts:
+          - exp_labels: {job: opnsense-node-exporter, instance: router, namespace: monitoring, severity: warning}
+            exp_annotations: {summary: 'OPNsense has low free and inactive memory with swap in use.'}
+      - {eval_time: 12m, alertname: OpnsenseMemoryPressure, exp_alerts: []}
