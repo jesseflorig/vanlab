@@ -23,3 +23,11 @@
 - name: Frigate systemd service
   ansible.builtin.import_tasks: frigate-service.yml
   tags: frigate-service
+
+- name: NVR host metrics
+  ansible.builtin.import_tasks: monitoring.yml
+  tags: [never, monitoring]
+
+- name: Optional NVR log forwarding
+  ansible.builtin.import_tasks: logging.yml
+  tags: [never, nvr-logs]

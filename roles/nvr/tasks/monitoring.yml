@@ -1,0 +1,87 @@
+---
+- name: Verify the host firewall is active before exposing metrics
+  ansible.builtin.command: ufw status
+  environment:
+    LC_ALL: C
+  register: nvr_firewall
+  check_mode: false
+  changed_when: false
+  failed_when: "'Status: active' not in nvr_firewall.stdout"
+
+- name: Allow metrics from the cluster VLAN
+  community.general.ufw:
+    rule: allow
+    from_ip: 10.1.20.0/24
+    to_ip: 10.1.10.11
+    port: "9100"
+    proto: tcp
+
+# Avoid invoking apt for an installed exporter. Apt may retry unrelated
+# half-configured packages, including the Hailo accelerator driver.
+- name: Check whether the NVR exporter is installed
+  ansible.builtin.command:
+    argv: [dpkg-query, -W, '-f=${Status}', prometheus-node-exporter]
+  register: nvr_exporter_status
+  check_mode: false
+  changed_when: false
+  failed_when: nvr_exporter_status.rc not in [0, 1]
+
+- name: Install the NVR metrics exporter
+  when: nvr_exporter_status.stdout != 'install ok installed'
+  ansible.builtin.apt:
+    name: prometheus-node-exporter
+    state: present
+    cache_valid_time: 3600
+    install_recommends: false
+  register: nvr_exporter_package
+
+- name: Enable the NVR metrics exporter
+  ansible.builtin.systemd:
+    name: prometheus-node-exporter
+    enabled: true
+    state: started
+  when: not (ansible_check_mode and nvr_exporter_package.changed)
+
+- name: Configure Frigate recording checks after the exporter package exists
+  when: not (ansible_check_mode and nvr_exporter_package.changed)
+  block:
+    - name: Provide the Ubuntu node exporter textfile directory
+      ansible.builtin.file:
+        path: /var/lib/prometheus/node-exporter
+        state: directory
+        owner: prometheus
+        group: prometheus
+        mode: "0755"
+
+    - name: Install recording health collector and schedule
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        mode: "0644"
+      loop:
+        - {src: recording_health.py, dest: /usr/local/lib/vanlab-nvr-health.py}
+        - {src: vanlab-nvr-health.service, dest: /etc/systemd/system/vanlab-nvr-health.service}
+        - {src: vanlab-nvr-health.timer, dest: /etc/systemd/system/vanlab-nvr-health.timer}
+      register: nvr_health_files
+
+    - name: Enable minute checks without restarting Frigate
+      ansible.builtin.systemd_service:
+        name: vanlab-nvr-health.timer
+        daemon_reload: "{{ nvr_health_files.changed }}"
+        state: "{{ 'restarted' if nvr_health_files.changed else 'started' }}"
+        enabled: true
+      when: not ansible_check_mode
+
+    - name: Verify node exporter exposes a fresh healthy sample
+      ansible.builtin.shell: |
+        set -o pipefail
+        curl -fsS --max-time 5 http://127.0.0.1:9100/metrics |
+          awk '$1 == "vanlab_nvr_sample_timestamp_seconds" && $2 > systime()-180 { found=1 } END { exit !found }'
+      args:
+        executable: /bin/bash
+      changed_when: false
+      register: nvr_sample
+      until: nvr_sample.rc == 0
+      retries: 16
+      delay: 5
+      when: not ansible_check_mode

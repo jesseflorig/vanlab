@@ -1,0 +1,83 @@
+rule_files: [rules.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="nvr-node-exporter",instance="10.1.10.11:9100"}'
+        values: '1 0 0 0 1'
+    alert_rule_test:
+      - {eval_time: 2m, alertname: NvrHostDown, exp_alerts: []}
+      - eval_time: 3m
+        alertname: NvrHostDown
+        exp_alerts:
+          - exp_labels: {instance: "10.1.10.11:9100", job: nvr-node-exporter, namespace: monitoring, severity: critical}
+            exp_annotations: {summary: 'NVR metrics unavailable for 2 minutes. Check power, network and exporter.'}
+      - {eval_time: 4m, alertname: NvrHostDown, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - series: 'up{job="nvr-node-exporter",instance="10.1.10.11:9100"}'
+        values: '1 stale _ _ 1'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: NvrHostDown
+        exp_alerts:
+          - exp_labels: {instance: "10.1.10.11:9100", job: nvr-node-exporter, namespace: monitoring, severity: critical}
+            exp_annotations: {summary: 'NVR metrics unavailable for 2 minutes. Check power, network and exporter.'}
+      - {eval_time: 4m, alertname: NvrHostDown, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="nvr-node-exporter",instance="10.1.10.11:9100",mountpoint="/"}'
+        values: '214748364800 213674622976 213674622976 213674622976 213674622976 213674622976 213674622976 107374182400 106300440576 106300440576 214748364800'
+      - series: 'node_filesystem_avail_bytes{job="nvr-node-exporter",instance="other",mountpoint="/mnt/frigate-clips"}'
+        values: '1x10'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: VanlabRootDiskLow, exp_alerts: []}
+      - eval_time: 6m
+        alertname: VanlabRootDiskLow
+        exp_alerts:
+          - exp_labels: {instance: "10.1.10.11:9100", namespace: monitoring, severity: warning}
+            exp_annotations: {summary: 'NVR root below 200 GiB free. Check recording retention.'}
+      - {eval_time: 8m, alertname: VanlabRootDiskCritical, exp_alerts: []}
+      - eval_time: 9m
+        alertname: VanlabRootDiskCritical
+        exp_alerts:
+          - exp_labels: {instance: "10.1.10.11:9100", namespace: monitoring, severity: critical}
+            exp_annotations: {summary: 'NVR root below 100 GiB free. Check recording retention immediately.'}
+      - {eval_time: 10m, alertname: VanlabRootDiskLow, exp_alerts: []}
+      - {eval_time: 10m, alertname: VanlabRootDiskCritical, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - series: 'up{job="nvr-node-exporter",instance="nvr"}'
+        values: '1x20'
+      - series: 'vanlab_nvr_sample_timestamp_seconds{job="nvr-node-exporter",instance="nvr"}'
+        values: '0 60 120 180 240 300 360 420 480 540 600 660 720 780 840 900 960 960 960 960 960'
+      - series: 'vanlab_nvr_cameras_processing{job="nvr-node-exporter",instance="nvr"}'
+        values: '4 4 4 4 4 4 4 4 4 4 3 3 3 3 4'
+      - series: 'vanlab_nvr_cameras_recording_15m{job="nvr-node-exporter",instance="nvr"}'
+        values: '0x7 4x6'
+      - series: 'vanlab_nvr_unprocessed_warnings{job="nvr-node-exporter",instance="nvr"}'
+        values: '0 0 0 0 3 4 6 8 10 0 0 0 0 0 0'
+      - series: 'vanlab_nvr_mqtt_ca_expiry_seconds{job="nvr-node-exporter",instance="nvr"}'
+        values: '1814400x16 9000000'
+    alert_rule_test:
+      - {eval_time: 3m, alertname: NvrRecordingFailure, exp_alerts: []}
+      - eval_time: 7m
+        alertname: NvrRecordingFailure
+        exp_alerts: &failure
+          - exp_labels: {instance: nvr, job: nvr-node-exporter, namespace: monitoring, severity: critical}
+            exp_annotations: {summary: 'NVR camera processing or recording cache failure. Check Frigate and clips storage.'}
+      - {eval_time: 8m, alertname: NvrRecordingFailure, exp_alerts: []}
+      - {eval_time: 13m, alertname: NvrRecordingFailure, exp_alerts: *failure}
+      - {eval_time: 14m, alertname: NvrRecordingFailure, exp_alerts: []}
+      - {eval_time: 15m, alertname: NvrMqttTrustExpiring, exp_alerts: []}
+      - eval_time: 16m
+        alertname: NvrMqttTrustExpiring
+        exp_alerts:
+          - exp_labels: {instance: nvr, job: nvr-node-exporter, namespace: monitoring, severity: warning}
+            exp_annotations: {summary: 'Frigate MQTT CA is missing or expires within 21 days. Check both clients.'}
+      - {eval_time: 17m, alertname: NvrMqttTrustExpiring, exp_alerts: []}
+      - eval_time: 21m
+        alertname: NvrRecordingHealthMissing
+        exp_alerts:
+          - exp_labels: {instance: nvr, job: nvr-node-exporter, namespace: monitoring, severity: critical}
+            exp_annotations: {summary: 'NVR is reachable but Frigate health data is missing or stale.'}

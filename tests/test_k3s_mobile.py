@@ -13,7 +13,8 @@ class MobileTest(unittest.TestCase):
         route = yaml.safe_load((FILES / 'k3s-mobile-route.yaml').read_text())['spec']
         match = route['route']['matchers'][0]['value']
         for name in ('K3sMemoryHigh', 'K3sMemoryGrowing', 'VanlabHostOOMKill', 'VanlabMobileTest',
-                     'VanlabRootDiskLow', 'VanlabRootDiskCritical'):
+                     'VanlabRootDiskLow', 'VanlabRootDiskCritical', 'NvrHostDown',
+                     'NvrRecordingHealthMissing', 'NvrRecordingFailure', 'NvrMqttTrustExpiring'):
             self.assertTrue(re.fullmatch(match, name))
         rules = yaml.safe_load((FILES / 'etcd.yaml').read_text())['spec']['groups'][0]['rules']
         for rule in rules:
@@ -25,7 +26,7 @@ class MobileTest(unittest.TestCase):
             if 'alert' in rule:
                 self.assertTrue(re.fullmatch(match, rule['alert']))
                 self.assertEqual(rule['labels']['namespace'], 'monitoring')
-        for name in ('VanlabMqttUnknown', 'VanlabEtcdUnknown', 'Watchdog', 'KubePodNotReady', 'NvrHostDown', 'NodeFilesystemAlmostOutOfSpace'):
+        for name in ('VanlabMqttUnknown', 'VanlabEtcdUnknown', 'Watchdog', 'KubePodNotReady', 'NvrUnknown', 'NodeFilesystemAlmostOutOfSpace'):
             self.assertFalse(re.fullmatch(match, name))
         self.assertEqual(route['route']['routes'][0]['groupWait'], '0s')
         inhibition, = route['inhibitRules']

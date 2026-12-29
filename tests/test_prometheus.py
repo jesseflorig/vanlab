@@ -82,6 +82,14 @@ class PrometheusTest(unittest.TestCase):
     def test_etcd_rule(self):
         self.check_rules(ROLE / "files/etcd.yaml", "etcd.test.yml")
 
+    def test_nvr_rules(self):
+        directory = ROOT / "manifests/monitoring/exporter"
+        target = yaml.safe_load((directory / "nvr-scrape.yaml").read_text())
+        self.assertEqual(target["spec"]["jobName"], "nvr-node-exporter")
+        self.assertEqual(target["spec"]["staticConfigs"], [{"targets": ["10.1.10.11:9100"]}])
+        self.assertEqual(target["spec"]["scrapeInterval"], "30s")
+        self.check_rules(directory / "nvr-rules.yaml", "nvr.test.yml")
+
     def test_mqtt_trust_rules(self):
         self.check_rules(ROOT / "deploy/mqtt-trust-observer/alerts.yaml", "mqtt-trust.test.yml")
 
