@@ -35,6 +35,13 @@ class LanHttpsTest(unittest.TestCase):
         self.assertFalse(should_create(ansible_check_mode=False, edge_rules=[rule]))
         self.assertEqual(apply["when"], "not ansible_check_mode and edge_create is changed")
 
+    def test_edge_reload_accepts_only_successful_backend_status(self):
+        failed = self.env.compile_expression(self.edge[-1]["failed_when"])
+        for code, status, expected in [(200, "OK\n", False), (200, "ok", False),
+                                       (200, "error", True), (200, "", True), (500, "ok", True)]:
+            with self.subTest(code=code, status=status):
+                self.assertEqual(failed(edge_apply=dict(status=code, json=dict(status=status))), expected)
+
     def test_edge_rule_drift_stops_deployment(self):
         rule = self.edge[-2]["ansible.builtin.uri"]["body"]["rule"].copy()
         for field in ("source", "destination"):

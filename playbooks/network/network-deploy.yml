@@ -1065,7 +1065,9 @@
             body: {}
           register: edge_apply
           when: not ansible_check_mode and edge_create is changed
-          failed_when: edge_apply.json.status | default('') != 'ok'
+          failed_when: >-
+            edge_apply.status | default(0) != 200 or
+            edge_apply.json.status | default('') | trim | lower != 'ok'
           changed_when: true
           no_log: true
 
