@@ -3,78 +3,86 @@
 #
 # Operator must download packages from hailo.ai/developer-zone and stage them at:
 #   roles/nvr/files/hailo/hailort_*_amd64.deb        (HailoRT runtime + CLI)
-#   roles/nvr/files/hailo/hailort-dkms_*_all.deb     (PCIe kernel module via DKMS)
-#
-# Both packages are free to download after registering at hailo.ai.
+#   roles/nvr/files/hailo/hailort-pcie-driver_*_all.deb (PCIe kernel module via DKMS)
 
-# ── Cleanup any leftover RPi APT artifacts (idempotent) ──────────────────────
-
-- name: Remove stale Raspberry Pi APT key if present
-  ansible.builtin.file:
-    path: /etc/apt/keyrings/raspberrypi.gpg.key
-    state: absent
-
-# ── DKMS build dependencies ───────────────────────────────────────────────────
-
-- name: Install DKMS and kernel build dependencies
-  ansible.builtin.apt:
-    name:
-      - dkms
-      - "linux-headers-{{ ansible_kernel }}"
-      - build-essential
-    state: present
-    update_cache: true
-
-# ── Copy and install Hailo .deb packages ─────────────────────────────────────
-
-- name: Find staged Hailo .deb packages
-  ansible.builtin.find:
-    paths: "{{ role_path }}/files/hailo"
-    patterns: "*.deb"
-  register: hailo_debs
-  delegate_to: localhost
-  become: false
-  failed_when: hailo_debs.files | length == 0
-
-- name: Copy Hailo .deb packages to host
-  ansible.builtin.copy:
-    src: "{{ item.path }}"
-    dest: "/tmp/{{ item.path | basename }}"
-    mode: "0644"
-  loop: "{{ hailo_debs.files }}"
-
-- name: Force-install HailoRT runtime .deb
+# The vendor installer removes all kernel builds and reloads the live module.
+# Never retry a partial install through apt or reinstall a working driver.
+- name: Read Hailo package states before running apt
   ansible.builtin.command:
-    cmd: "dpkg -i --force-downgrade /tmp/hailort_{{ hailo_pcie_version }}_amd64.deb"
-  register: dpkg_hailort
-  changed_when: "'already installed' not in dpkg_hailort.stdout"
-  notify: reload-udev
+    argv: [dpkg-query, -W, '-f=${Status} ${Version}', "{{ item }}"]
+    expand_argument_vars: false
+  loop: [hailort, hailort-pcie-driver]
+  register: hailo_packages
+  check_mode: false
+  changed_when: false
+  failed_when: hailo_packages.rc not in [0, 1]
 
-- name: Force-install HailoRT PCIe driver .deb (pre-install Secure Boot check may fail; DKMS still runs)
+- name: Require a clean install or a matching configured pair
+  ansible.builtin.assert:
+    that:
+      - >-
+        (hailo_packages.results | map(attribute='rc') | list == [1, 1]) or
+        (hailo_packages.results | map(attribute='stdout') | list ==
+         ['install ok installed ' ~ hailo_pcie_version] * 2)
+    fail_msg: Hailo packages need a maintenance window. Check dpkg --audit and preserve both kernel builds before repair.
+
+- name: Install Hailo only on a fresh host
+  when: hailo_packages.results[1].rc == 1
+  block:
+    - name: Refuse to replace a loaded unmanaged driver
+      ansible.builtin.stat:
+        path: /sys/module/hailo_pci
+      register: hailo_loaded
+      failed_when: hailo_loaded.stat.exists
+
+    # ── DKMS build dependencies ───────────────────────────────────────────────────
+
+    - name: Install DKMS and kernel build dependencies
+      ansible.builtin.apt:
+        name:
+          - dkms
+          - "linux-headers-{{ ansible_facts['kernel'] }}"
+          - build-essential
+        state: present
+        update_cache: true
+
+    # ── Copy and install Hailo .deb packages ─────────────────────────────────────
+
+    - name: Find staged Hailo .deb packages
+      ansible.builtin.find:
+        paths: "{{ role_path }}/files/hailo"
+        patterns: "*.deb"
+      register: hailo_debs
+      delegate_to: localhost
+      become: false
+      failed_when: hailo_debs.files | length == 0
+
+    - name: Copy Hailo .deb packages to host
+      ansible.builtin.copy:
+        src: "{{ item.path }}"
+        dest: "/tmp/{{ item.path | basename }}"
+        mode: "0644"
+      loop: "{{ hailo_debs.files }}"
+
+    - name: Install HailoRT runtime
+      ansible.builtin.command:
+        cmd: "dpkg -i /tmp/hailort_{{ hailo_pcie_version }}_amd64.deb"
+      notify: reload-udev
+
+    - name: Install the PCIe driver and answer the vendor DKMS prompt
+      ansible.builtin.command:
+        cmd: "dpkg -i /tmp/hailort-pcie-driver_{{ hailo_pcie_version }}_all.deb"
+        stdin: "Y"
+      notify: reload-udev
+
+- name: Verify DKMS installed the running kernel module without fallback
   ansible.builtin.command:
-    cmd: "dpkg -i --force-downgrade /tmp/hailort-pcie-driver_{{ hailo_pcie_version }}_all.deb"
-  register: dpkg_pcie
-  changed_when: "'already installed' not in dpkg_pcie.stdout"
-  failed_when: false
-  notify: reload-udev
-
-# ── Firmware extraction (Secure Boot workaround) ─────────────────────────────
-# The hailort-pcie-driver pre-install script fails when Secure Boot is enabled,
-# which prevents dpkg from extracting the firmware file. Extract it directly
-# from the deb so the module can load on every boot.
-
-- name: Extract Hailo firmware from deb (Secure Boot pre-install workaround)
-  ansible.builtin.shell: |
-    dpkg-deb --fsys-tarfile /tmp/hailort-pcie-driver_{{ hailo_pcie_version }}_all.deb \
-      | tar -C / -x './lib/firmware/hailo/hailo8_fw.{{ hailo_pcie_version }}.bin'
-  args:
-    creates: "/lib/firmware/hailo/hailo8_fw.{{ hailo_pcie_version }}.bin"
-
-- name: Create hailo8_fw.bin symlink
-  ansible.builtin.file:
-    src: "/lib/firmware/hailo/hailo8_fw.{{ hailo_pcie_version }}.bin"
-    dest: /lib/firmware/hailo/hailo8_fw.bin
-    state: link
+    cmd: "dkms status -m hailo_pci -v {{ hailo_pcie_version }} -k {{ ansible_facts['kernel'] }}"
+  register: hailo_dkms
+  changed_when: false
+  failed_when: "hailo_dkms.rc != 0 or ': installed' not in hailo_dkms.stdout"
+  check_mode: false
+  when: not ansible_check_mode or hailo_packages.results[1].rc == 0
 
 # ── udev rules ────────────────────────────────────────────────────────────────
 
@@ -98,13 +106,10 @@
   register: hailo_device
   failed_when: not hailo_device.stat.exists
   changed_when: false
+  when: not ansible_check_mode or hailo_packages.results[1].rc == 0
 
 - name: Verify Hailo-8 firmware responds
   ansible.builtin.command: hailortcli fw-control identify
-  register: hailo_identify
   changed_when: false
-  failed_when: hailo_identify.rc != 0
-
-- name: Display Hailo-8 firmware information
-  ansible.builtin.debug:
-    msg: "Hailo-8 identified: {{ hailo_identify.stdout_lines[0] | default('see full output') }}"
+  no_log: true
+  when: not ansible_check_mode
