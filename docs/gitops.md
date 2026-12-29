@@ -23,6 +23,7 @@ Not everything is ArgoCD-managed. The boundary is defined by bootstrap ordering 
 | ArgoCD App | Manifests | Description |
 |------------|-----------|-------------|
 | `static-site` | `manifests/static-site/` | fleet1.cloud landing page |
+| `fvs-dashboard` | Gitea `gitadmin/fvs-dashboard.git`, root of `deploy` | Internal dashboard for fleet1.lan |
 | `redirects` | `manifests/redirects/` | Wildcard subdomain → apex redirect |
 | `home-automation-prereqs` | `manifests/home-automation/prereqs/` | Namespace, certs, SealedSecrets, ConfigMaps |
 | `home-automation-apps` | `manifests/home-automation/apps/` | ArgoCD Applications for each HA service |
@@ -45,6 +46,25 @@ Use your existing SSH access to Gitea on port 30022 and the owner account on git
 `make sync` verifies the configured Gitea tip against the canonical repository, switches to local main and fast-forwards it. If GitHub is behind, the command invokes the bare publisher on demand. It caches only objects fetched directly from Gitea main in the Git common directory under `vanlab-mirror.git`. It rejects a changed source tip or unproven ancestry, publishes only the verified commit to GitHub main and checks all three tips. The development checkout's direct-push guard stays in place.
 
 If GitHub is unavailable, local main stays updated. Retry `make sync` after reconnecting, even if there is nothing new on Gitea. If either main has independent commits, inspect them before proceeding. Never force a sync. No timer, background runner or pull hook is involved.
+
+### Dashboard releases
+
+From a clean fvs-dashboard checkout, run `make sync` after a Gitea web merge.
+`make merge` includes that step. The dashboard's Makefile tests and builds
+main and publishes the generated site and Kubernetes resources to Gitea's
+`deploy` branch. Argo CD watches that branch. GitHub mirrors main only.
+Vanlab's own `make sync` does not publish dashboard assets.
+
+Compare the Gitea deploy tip with the revision reported by
+`kubectl -n argocd get application fvs-dashboard` using `-o yaml`.
+Check for two available replicas on separate nodes and verify the page,
+its hashed assets and live Prometheus queries over HTTPS. During staging
+keep both hosts on static-site until the new service passes direct checks.
+For cutover remove only fleet1.lan from the static-site Ingress.
+
+To restore the placeholder, restore that host in the Vanlab manifest through
+Gitea. For a dashboard regression, revert the source change in fvs-dashboard
+and publish a fresh build. Keep generated history intact.
 
 ## First-time Bootstrap
 
