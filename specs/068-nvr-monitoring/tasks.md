@@ -24,8 +24,10 @@ description: "Task list for NVR Host Monitoring and Alerting"
   Webhook failures remained zero. No actual outage was induced.
 - [x] All 61 repository tests passed. The monitoring playbook reported zero
   changes on its repeat run.
-- [ ] Verify Grafana dashboard rendering. CPU, memory, disk and uptime
-  metrics were confirmed in Prometheus.
+- [x] On 2026-12-29 Eastern, imported Node Exporter Full (1860) in Grafana
+  with the NVR selected by default and a 30-second refresh interval. Verified
+  CPU, memory, root disk usage, system load and uptime in the browser.
+  Historical graphs also displayed NVR data.
 - [x] Repaired the Hailo package and verified signed DKMS builds for the
   running and next kernels. All four cameras resumed after a 38–39 second
   gap. The next kernel has not been boot-tested. See Gitea PR 118.
