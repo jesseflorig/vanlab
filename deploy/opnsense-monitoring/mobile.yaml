@@ -15,7 +15,7 @@ spec:
     matchers:
       - name: alertname
         matchType: '=~'
-        value: 'Opnsense(ExporterDown|ServiceDataMissing|ServiceDown|InterfaceErrors)'
+        value: 'Opnsense(ExporterDown|ServiceDataMissing|ServiceDown|InterfaceErrors|HostMetricsDown|RootDiskLow|MemoryPressure)'
     routes:
       - receiver: mobile
         groupWait: 0s

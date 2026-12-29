@@ -1,0 +1,13 @@
+# Apply only after validating the cluster-only listener on OPNsense.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: opnsense-node-exporter
+  namespace: monitoring
+  labels: {release: kube-prometheus-stack}
+spec:
+  jobName: opnsense-node-exporter
+  staticConfigs:
+    - targets: ["10.1.20.1:9100"]
+  scrapeInterval: 30s
+  scrapeTimeout: 10s

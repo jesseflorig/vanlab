@@ -47,3 +47,36 @@ recovery with the operator. Never stop firewall services to trigger a test.
 
 For rollback, retire the OPNsense route before the rules with removal
 approval. Keep the shared webhook, exporter and other mobile routes intact.
+
+## FreeBSD host metrics
+
+On 2026-12-29 the four API rules evaluated successfully and Alertmanager
+loaded the mobile route. The firmware installer on 26.1.6_2 required
+26.1.11_10 before it would install os-node_exporter. No host scrape or
+host rules should be applied until the plugin is running. Firmware changes
+require their own approval and recovery plan.
+
+1. From the repository root run `python3 playbooks/network/opnsense_monitoring.py`
+   for the read-only plan. It uses Ansible inventory and the management
+   machine's trusted Fleet1 CA. The API user needs firmware installation,
+   firewall rule management and Services → Prometheus Exporter permissions.
+2. With deployment approval and no unrelated filter changes pending, run
+   the same command with `--apply`. It installs the plugin, blocks sources
+   outside the cluster subnet on the exporter port and permits cluster
+   scrapes on opt2. The listener uses HTTP on the cluster VLAN only.
+   Verify that the management LAN cannot reach TCP 9100 on 10.1.20.1.
+   Confirm the listener on the cluster side before enabling alerts.
+3. Apply `host/scrape.yaml` from this directory and verify two good scrapes
+   of `up{job="opnsense-node-exporter"}`. Then apply `host/dashboard.yaml`.
+   Check the OPNsense / Host panels for CPU, memory, disk, uptime, load
+   and per-interface throughput and drops. Temperature requires sensor
+   support. FreeBSD free plus inactive memory is a proxy for headroom.
+4. After verifying the metric names and root mount, apply `host/rules.yaml`.
+   Verify three healthy rules. They cover two minutes without metrics,
+   five minutes below 25% root disk free and ten minutes below 10% free
+   plus inactive RAM while using swap. The shared OPNsense route already
+   includes those alert names.
+
+To roll back with approval, retire the host rules before the host scrape,
+disable the exporter and verify the listener is closed before removing
+the two dedicated rules. Preserve the API exporter and its alerts.

@@ -99,10 +99,24 @@ class PrometheusTest(unittest.TestCase):
         pattern = mobile["route"]["matchers"][0]["value"]
         self.assertFalse(re.fullmatch(pattern, "OpnsenseUnknown"))
         self.assertTrue(mobile["receivers"][0]["webhookConfigs"][0]["sendResolved"])
-        for rule in yaml.safe_load((directory / "api-rules.yaml").read_text())["spec"]["groups"][0]["rules"]:
-            self.assertTrue(re.fullmatch(pattern, rule["alert"]))
-            self.assertEqual(rule["labels"]["namespace"], "monitoring")
-        self.check_rules(directory / "api-rules.yaml", "opnsense-api.test.yml")
+        for path, fixture in [("api-rules.yaml", "opnsense-api.test.yml"),
+                              ("host/rules.yaml", "opnsense-host.test.yml")]:
+            for rule in yaml.safe_load((directory / path).read_text())["spec"]["groups"][0]["rules"]:
+                self.assertTrue(re.fullmatch(pattern, rule["alert"]))
+                self.assertEqual(rule["labels"]["namespace"], "monitoring")
+            self.check_rules(directory / path, fixture)
+
+    def test_opnsense_host(self):
+        directory = ROOT / "deploy/opnsense-monitoring/host"
+        scrape = yaml.safe_load((directory / "scrape.yaml").read_text())["spec"]
+        self.assertEqual(scrape["staticConfigs"], [{"targets": ["10.1.20.1:9100"]}])
+        data = yaml.safe_load((directory / "dashboard.yaml").read_text())["data"]
+        panels = json.loads(data["opnsense-host.json"])["panels"]
+        self.assertEqual(len(panels), 10)
+        for panel in panels:
+            for target in panel["targets"]:
+                self.assertIn('job="' + scrape["jobName"] + '"', target["expr"])
+                self.assertNotIn("MemAvailable", target["expr"])
 
     def test_nvr_rules(self):
         directory = ROOT / "manifests/monitoring/exporter"
