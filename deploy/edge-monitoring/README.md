@@ -4,9 +4,10 @@ These manifests are staged outside automatic sync. Run each step only with
 deployment approval. Use the verified Vanlab kubectl context throughout.
 The playbook targets only edge. It does not restart SSH, Tailscale or Cloudflared.
 
-1. Confirm LAN SSH and an independent recovery path. Check that UFW is active
-   with default-deny incoming, no broad 9100 allow, and the bastion SSH rules
-   intact. Confirm port 9100 is unused on first install. Check package changes
+1. Confirm LAN SSH and an independent recovery path. Verify that eth0 owns
+   10.1.10.10 and the nftables table `ip vanlab_edge_metrics` is unused on
+   first install. Leave the system-wide nftables service and the Tailscale
+   tables alone. Check package changes
    with `apt-get -s --no-install-recommends install prometheus-node-exporter`.
    Confirm the tunnel runs on edge and its local
    [metrics endpoint](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/monitor-tunnels/metrics/)
@@ -22,8 +23,12 @@ The playbook targets only edge. It does not restart SSH, Tailscale or Cloudflare
    ansible-playbook playbooks/edge/monitoring.yml -e "edge_kube_context=$(kubectl config current-context)"
    ```
 
-   On a fresh host check mode stops after the package simulation. The real run
-   checks TLS and recent local samples before adding the cluster UFW allowance.
+   On a fresh host check mode validates the firewall transaction and port,
+   skips identity retrieval and simulates the package install. The exporter
+   loads its own nftables table on every start. It permits local checks and
+   cluster scrapes on eth0 and drops other traffic to 10.1.10.10 TCP 9100.
+   Check `sudo nft list table ip vanlab_edge_metrics` and confirm a connection
+   from the management VLAN fails while ordinary SSH still works.
    Repeat the playbook and verify zero changes. After certificate renewal,
    rerun it to refresh the host pair. The expiry warning tracks the host copy.
 3. Apply `deploy/edge-monitoring/scrape.yaml` with kubectl. Verify
@@ -49,6 +54,7 @@ The playbook targets only edge. It does not restart SSH, Tailscale or Cloudflare
 
 Remove the Edge matcher group alone and restore the previous shared route.
 Retire edge rules before the scrape to avoid an absent-target alert. Disable
-the edge health timer and exporter, then revoke only the added UFW allowance.
+the edge health timer and exporter and stop both. With removal approval,
+delete only the `ip vanlab_edge_metrics` table after the listener is gone.
 Keep identity files and the certificate until removal is approved. Logs and
 independent cluster availability checks are outside this rollout.

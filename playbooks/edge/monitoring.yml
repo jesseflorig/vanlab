@@ -4,16 +4,35 @@
   become: true
   gather_facts: false
   tasks:
-    - name: Confirm the intended address and an active default-deny firewall
-      ansible.builtin.command: ufw status verbose
-      environment: {LC_ALL: C}
-      register: firewall
+    - name: Confirm the exporter address belongs to the edge LAN interface
+      ansible.builtin.command: ip -o -4 address show dev eth0
+      register: lan
       check_mode: false
       changed_when: false
-      failed_when: >-
-        ansible_host != '10.1.10.10' or
-        'Status: active' not in firewall.stdout or
-        'Default: deny (incoming)' not in firewall.stdout
+      failed_when: lan.rc != 0 or ansible_host != '10.1.10.10' or 'inet 10.1.10.10/' not in lan.stdout
+
+    - name: Validate the isolated exporter filter without modifying the ruleset
+      ansible.builtin.command:
+        argv: [/usr/sbin/nft, --check, -f, '-']
+        stdin: "{{ lookup('ansible.builtin.file', 'metrics.nft') }}"
+      check_mode: false
+      changed_when: false
+
+    - name: Check for an existing exporter installation
+      ansible.builtin.command:
+        argv: [dpkg-query, -W, '-f=${Status}', prometheus-node-exporter]
+      register: exporter
+      check_mode: false
+      changed_when: false
+      failed_when: exporter.rc not in [0, 1]
+
+    - name: Check port availability before first installation
+      ansible.builtin.command: ss -H -lnt sport = :9100
+      register: listener
+      check_mode: false
+      changed_when: false
+      failed_when: listener.rc != 0 or listener.stdout | length > 0
+      when: exporter.stdout != 'install ok installed'
 
     - name: Read only the issued edge identity from the management machine
       ansible.builtin.command:
@@ -34,6 +53,38 @@
       check_mode: false
       no_log: true
       register: identity
+      when: not ansible_check_mode or exporter.stdout == 'install ok installed'
+
+    # Even if provisioning is interrupted, a reboot must not start package defaults.
+    - name: Stage the exporter start policy before package installation
+      when: not ansible_check_mode or exporter.stdout == 'install ok installed'
+      block:
+        - name: Prepare the systemd override directory
+          ansible.builtin.file:
+            path: /etc/systemd/system/prometheus-node-exporter.service.d
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Require filtering and TLS on every exporter start
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/prometheus-node-exporter.service.d/edge.conf
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              [Unit]
+              Wants=network-online.target
+              After=network-online.target nftables.service
+
+              [Service]
+              IPAddressDeny=any
+              IPAddressAllow=10.1.20.0/24 10.1.10.10
+              ExecStartPre=+/usr/sbin/nft -f /etc/vanlab-edge/metrics.nft
+              ExecStart=
+              ExecStart=/usr/bin/prometheus-node-exporter --web.listen-address=10.1.10.10:9100 --web.config.file=/etc/vanlab-edge/web.yml --collector.textfile.directory=/var/lib/prometheus/edge
+          notify: Restart edge exporter
 
     - name: Install the Debian exporter without starting its plaintext listener
       ansible.builtin.apt:
@@ -41,7 +92,7 @@
         state: present
         install_recommends: false
         policy_rc_d: 101
-        cache_valid_time: 3600
+        cache_valid_time: "{{ 0 if ansible_check_mode else 3600 }}"
       register: package_result
 
     - name: Configure the installed exporter
@@ -57,7 +108,6 @@
           loop:
             - {path: /etc/vanlab-edge, owner: root}
             - {path: /var/lib/prometheus/edge, owner: prometheus}
-            - {path: /etc/systemd/system/prometheus-node-exporter.service.d, owner: root}
 
         - name: Copy the dedicated certificate and key
           ansible.builtin.copy:
@@ -82,16 +132,14 @@
                 min_version: TLS12
           notify: Restart edge exporter
 
-        - name: Bind only on the edge LAN address and restrict cluster access
+        - name: Install the root-controlled exporter firewall transaction
           ansible.builtin.copy:
-            dest: /etc/systemd/system/prometheus-node-exporter.service.d/edge.conf
-            mode: "0644"
-            content: |
-              [Service]
-              IPAddressDeny=any
-              IPAddressAllow=10.1.20.0/24 10.1.10.10
-              ExecStart=
-              ExecStart=/usr/bin/prometheus-node-exporter --web.listen-address=10.1.10.10:9100 --web.config.file=/etc/vanlab-edge/web.yml --collector.textfile.directory=/var/lib/prometheus/edge
+            src: metrics.nft
+            dest: /etc/vanlab-edge/metrics.nft
+            owner: root
+            group: root
+            mode: "0600"
+            validate: /usr/sbin/nft --check -f %s
           notify: Restart edge exporter
 
         - name: Install local probes and schedule
@@ -105,7 +153,7 @@
             - {src: vanlab-edge-health.timer, dest: /etc/systemd/system/vanlab-edge-health.timer}
           register: probes
 
-        - name: Activate TLS before adding a firewall allowance
+        - name: Activate TLS and the exporter filter together
           ansible.builtin.meta: flush_handlers
 
         - name: Enable exporter and timer
@@ -135,14 +183,6 @@
           retries: 18
           delay: 5
           when: not ansible_check_mode
-
-        - name: Permit cluster scrapes only
-          community.general.ufw:
-            rule: allow
-            from_ip: 10.1.20.0/24
-            to_ip: 10.1.10.10
-            port: "9100"
-            proto: tcp
 
   handlers:
     - name: Restart edge exporter
