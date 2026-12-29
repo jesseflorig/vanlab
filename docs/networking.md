@@ -23,6 +23,11 @@ ansible-playbook -i hosts.ini playbooks/edge/tailscale-deploy.yml --vault-passwo
 ```
 Generate a new auth key at `https://login.tailscale.com/admin/settings/keys` if re-enrolling.
 
+## Edge receive drops
+
+For expected switch broadcasts and steps to distinguish them from traffic
+loss, see the [edge receive-drop baseline](../deploy/edge-monitoring/README.md#edge-receive-drop-baseline).
+
 ## OPNsense
 
 OPNsense (10.1.1.1) is managed via the `oxlorg.opnsense` REST API collection. Always run with `--check` first:

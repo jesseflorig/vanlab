@@ -50,6 +50,46 @@ The playbook targets only edge. It does not restart SSH, Tailscale or Cloudflare
    Confirm a labeled synthetic EdgeServiceDown firing and recovery with the
    operator before closing rollout. Never stop a bastion service for testing.
 
+## Deployment record — 2026-12-29
+
+Prometheus scraped edge over HTTPS every 30 seconds. The management VLAN
+could reach SSH but could not reach port 9100. A repeat Ansible run made
+zero changes. Grafana displayed edge CPU, memory, disk and uptime. SSH and
+Tailscale checks passed and Cloudflared reported four active connections.
+All six alert rules were healthy and inactive. The operator confirmed both
+the synthetic EdgeServiceDown notification and recovery on the phone.
+
+## Edge receive-drop baseline
+
+On edge `eth0`, expect about **0.5 receive drops per second** with the
+current switch configuration. Check the rate in Grafana Explore with Prometheus.
+
+```promql
+rate(node_network_receive_drop_total{job="edge-node-exporter",device="eth0"}[15m])
+```
+
+On 2026-12-29, one Realtek loop detection broadcast arrived every two
+seconds (EtherType `0x8899`, subtype `0x23`). [Linux receive statistics](https://docs.kernel.org/6.12/networking/statistics.html)
+include frames with no protocol handler in `rx_dropped`. A listener for
+that EtherType changed the counter during verification.
+
+| Sample | Broadcast frames | Increase in RX drops |
+| --- | ---: | ---: |
+| Before listening, 10 seconds | 5 | 5 |
+| Listening for `0x8899`, 20 seconds | 10 | 0 |
+| After listening, 10 seconds | 5 | 5 |
+
+Measure the baseline with packet capture stopped. Compare two readings of
+`ip -s -s link show dev eth0` and `sudo ethtool -S eth0` over the same
+interval. At rollout, the drop count tracked `rx_broadcast_frames` while
+CRC errors, missed packets and overruns stayed at zero. All 12 gateway
+pings returned.
+
+Keep loop detection enabled. Investigate sustained deviations from this
+rate, rising hardware errors, TCP retransmissions or failed connectivity
+checks. Recheck the baseline after switch or topology changes. This rate
+applies only to edge `eth0` and does not measure application packet loss.
+
 ## Rollback
 
 Remove the Edge matcher group alone and restore the previous shared route.
