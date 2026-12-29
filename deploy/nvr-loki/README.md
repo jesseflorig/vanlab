@@ -37,7 +37,7 @@ ansible-playbook -i hosts.ini playbooks/nvr/nvr-provision.yml --tags nvr-logs \
   -e nvr_loki_push_url=https://nvr-loki.fleet1.lan:30443/loki/api/v1/push
 ```
 
-The play verifies an authenticated empty push before installing packages.
+The play sends a synthetic nvr-ingest-check entry before installing packages.
 It validates the rendered configuration with Alloy before enabling the service.
 Check for delivery errors and verify recent kernel and PID 1 messages in
 Grafana with `{job="nvr-host"}`. Compare a known systemd event timestamp with

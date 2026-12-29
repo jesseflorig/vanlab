@@ -69,6 +69,15 @@ class NvrLokiTest(unittest.TestCase):
         role = ROOT / "roles/nvr"
         env = Environment(undefined=StrictUndefined)
         tasks = yaml.safe_load((role / "tasks/logging.yml").read_text())
+        probe = tasks[2]["ansible.builtin.uri"]
+        self.assertEqual(probe["status_code"], 204)
+        self.assertEqual(probe["follow_redirects"], "none")
+        stream, = probe["body"]["streams"]
+        self.assertEqual(stream["stream"], {"job": "nvr-ingest-check"})
+        (timestamp, message), = stream["values"]
+        self.assertTrue(message)
+        self.assertEqual(env.from_string(timestamp).render(
+            ansible_facts={"date_time": {"epoch": "1798504761"}}), "1798504761000000000")
         allow = env.compile_expression(tasks[0]["ansible.builtin.assert"]["that"][0])
         self.assertTrue(allow(nvr_loki_push_url=URL))
         for other in ("", URL.replace("https", "http"), URL.replace(HOST, "loki.fleet1.lan"), URL + "/"):

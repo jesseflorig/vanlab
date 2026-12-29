@@ -10,7 +10,7 @@
   check_mode: false
   changed_when: false
 
-- name: Require a successful authenticated empty push before installing Alloy
+- name: Require a successful authenticated test push before installing Alloy
   ansible.builtin.uri:
     url: "{{ nvr_loki_push_url }}"
     method: POST
@@ -21,7 +21,11 @@
     use_proxy: false
     use_netrc: false
     body_format: json
-    body: {streams: []}
+    body:
+      streams:
+        - stream: {job: nvr-ingest-check}
+          values:
+            - ["{{ ansible_facts['date_time']['epoch'] }}000000000", "NVR Alloy enrollment check"]
     status_code: 204
   when: not ansible_check_mode
 
