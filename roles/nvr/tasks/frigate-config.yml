@@ -58,13 +58,17 @@
   delegate_to: "{{ groups['servers'][0] }}"
   become: true
 
-- name: Read MQTT CA certificate from cluster secret
+# Leaf Secrets retain the CA from issuance, even after the issuer renews.
+# Use the same validated public bundle as the unattended NVR updater.
+- name: Read the published MQTT trust bundle
   ansible.builtin.command: >
-    kubectl get secret mosquitto-client-ca -n home-automation
+    kubectl get configmap mqtt-trust-public -n home-automation
     -o jsonpath='{.data.ca\.crt}'
   environment:
     KUBECONFIG: /etc/rancher/k3s/k3s.yaml
-  register: mqtt_ca_cert_b64
+  register: mqtt_public_bundle
+  tags: [nvr-mqtt-ca]
+  check_mode: false
   changed_when: false
   delegate_to: "{{ groups['servers'][0] }}"
   become: true
@@ -72,9 +76,12 @@
 # ── Deploy certificates to NVR host ──────────────────────────────────────────
 
 - name: Deploy MQTT CA certificate
+  tags: [nvr-mqtt-ca]
   ansible.builtin.copy:
-    content: "{{ mqtt_ca_cert_b64.stdout | b64decode }}"
+    content: "{{ mqtt_public_bundle.stdout }}\n"
     dest: /var/lib/frigate/config/certs/ca.crt
+    validate: /usr/bin/openssl x509 -in %s -noout -checkend 0
+    backup: true
     owner: root
     group: root
     mode: "0644"

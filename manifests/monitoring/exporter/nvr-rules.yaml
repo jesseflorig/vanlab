@@ -1,0 +1,67 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: nvr-host-alerts
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: nvr.host
+      rules:
+        - alert: NvrHostDown
+          expr: |
+            (up{job="nvr-node-exporter",instance="10.1.10.11:9100"} == 0)
+            or absent(up{job="nvr-node-exporter",instance="10.1.10.11:9100"})
+          for: 2m
+          labels:
+            namespace: monitoring
+            severity: critical
+          annotations:
+            summary: 'NVR metrics unavailable for 2 minutes. Check power, network and exporter.'
+        - alert: NvrRecordingHealthMissing
+          expr: |
+            (up{job="nvr-node-exporter"} == 1)
+            unless on(instance) (vanlab_nvr_sample_timestamp_seconds{job="nvr-node-exporter"} > time() - 180)
+          for: 2m
+          labels: {namespace: monitoring, severity: critical}
+          annotations:
+            summary: 'NVR is reachable but Frigate health data is missing or stale.'
+        - alert: NvrRecordingFailure
+          expr: |
+            (vanlab_nvr_cameras_processing{job="nvr-node-exporter"} < 4)
+            or ((vanlab_nvr_unprocessed_warnings{job="nvr-node-exporter"} >= 3)
+              and on(instance) (vanlab_nvr_cameras_recording_15m{job="nvr-node-exporter"} < 4))
+          for: 3m
+          labels: {namespace: monitoring, severity: critical}
+          annotations:
+            summary: 'NVR camera processing or recording cache failure. Check Frigate and clips storage.'
+        - alert: NvrMqttTrustExpiring
+          expr: vanlab_nvr_mqtt_ca_expiry_seconds{job="nvr-node-exporter"} - time() < 21 * 86400
+          for: 15m
+          labels: {namespace: monitoring, severity: warning}
+          annotations:
+            summary: 'Frigate MQTT CA is missing or expires within 21 days. Check both clients.'
+        - record: vanlab:nvr_root_available:gib
+          expr: |
+            min by (instance) (
+              node_filesystem_avail_bytes{job="nvr-node-exporter",mountpoint="/"}
+              / 1073741824
+            )
+        # Share the mobile route and per-instance warning inhibition with K3s.
+        - alert: VanlabRootDiskLow
+          expr: vanlab:nvr_root_available:gib < 200
+          for: 5m
+          labels:
+            namespace: monitoring
+            severity: warning
+          annotations:
+            summary: 'NVR root below 200 GiB free. Check recording retention.'
+        - alert: VanlabRootDiskCritical
+          expr: vanlab:nvr_root_available:gib < 100
+          for: 1m
+          labels:
+            namespace: monitoring
+            severity: critical
+          annotations:
+            summary: 'NVR root below 100 GiB free. Check recording retention immediately.'
