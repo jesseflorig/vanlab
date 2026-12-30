@@ -1,0 +1,99 @@
+rule_files: [rules.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="edge-node-exporter",instance="10.1.10.10:9100"}'
+        values: '1 0 0 0 1'
+    alert_rule_test:
+      - {eval_time: 2m, alertname: EdgeHostDown, exp_alerts: []}
+      - eval_time: 3m
+        alertname: EdgeHostDown
+        exp_alerts:
+          - exp_labels: {instance: "10.1.10.10:9100", job: edge-node-exporter, namespace: monitoring, severity: critical}
+            exp_annotations: {summary: 'Edge metrics unavailable. Check power, network, TLS and exporter.'}
+      - {eval_time: 4m, alertname: EdgeHostDown, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - series: 'up{job="edge-node-exporter",instance="10.1.10.10:9100"}'
+        values: '1+0x20'
+    alert_rule_test:
+      - {eval_time: 1m, alertname: EdgeHealthMissing, exp_alerts: []}
+      - eval_time: 2m
+        alertname: EdgeHealthMissing
+        exp_alerts:
+          - exp_labels: {instance: "10.1.10.10:9100", job: edge-node-exporter, namespace: monitoring, severity: critical}
+            exp_annotations: {summary: 'Edge service checks are incomplete or stale. Check the health timer.'}
+  - interval: 1m
+    input_series:
+      - series: 'up{job="edge-node-exporter",instance="10.1.10.10:9100"}'
+        values: '1+0x20'
+      - series: 'vanlab_edge_sample_timestamp_seconds{job="edge-node-exporter",instance="10.1.10.10:9100"}'
+        values: '0+60x20'
+      - series: 'vanlab_edge_service_up{job="edge-node-exporter",instance="10.1.10.10:9100",service="ssh"}'
+        values: '1 0 0 0 0 1'
+    alert_rule_test:
+      - {eval_time: 3m, alertname: EdgeServiceDown, exp_alerts: []}
+      - eval_time: 4m
+        alertname: EdgeServiceDown
+        exp_alerts:
+          - exp_labels: {instance: "10.1.10.10:9100", job: edge-node-exporter, service: ssh, namespace: monitoring, severity: critical}
+            exp_annotations: {summary: 'Edge ssh check failed for three minutes.'}
+      - {eval_time: 5m, alertname: EdgeServiceDown, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="edge-node-exporter",instance="10.1.10.10:9100",mountpoint="/"}'
+        values: '25 24+0x5 25'
+      - series: 'node_filesystem_size_bytes{job="edge-node-exporter",instance="10.1.10.10:9100",mountpoint="/"}'
+        values: '100+0x7'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: EdgeRootDiskLow, exp_alerts: []}
+      - eval_time: 6m
+        alertname: EdgeRootDiskLow
+        exp_alerts:
+          - exp_labels: {instance: "10.1.10.10:9100", namespace: monitoring, severity: warning}
+            exp_annotations: {summary: 'Edge root disk has less than 25% free.'}
+      - {eval_time: 7m, alertname: EdgeRootDiskLow, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - series: 'node_memory_MemAvailable_bytes{job="edge-node-exporter",instance="10.1.10.10:9100"}'
+        values: '10 9+0x10 10'
+      - series: 'node_memory_MemTotal_bytes{job="edge-node-exporter",instance="10.1.10.10:9100"}'
+        values: '100+0x12'
+    alert_rule_test:
+      - {eval_time: 10m, alertname: EdgeMemoryHigh, exp_alerts: []}
+      - eval_time: 11m
+        alertname: EdgeMemoryHigh
+        exp_alerts:
+          - exp_labels: {instance: "10.1.10.10:9100", job: edge-node-exporter, namespace: monitoring, severity: warning}
+            exp_annotations: {summary: 'Edge available memory has stayed below 10%.'}
+      - {eval_time: 12m, alertname: EdgeMemoryHigh, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - series: 'vanlab_edge_certificate_expiry_seconds{job="edge-node-exporter",instance="10.1.10.10:9100"}'
+        values: '2592000+0x16 4000000'
+    alert_rule_test:
+      - {eval_time: 15m, alertname: EdgeCertificateExpiring, exp_alerts: []}
+      - eval_time: 16m
+        alertname: EdgeCertificateExpiring
+        exp_alerts:
+          - exp_labels: {instance: "10.1.10.10:9100", job: edge-node-exporter, namespace: monitoring, severity: warning}
+            exp_annotations: {summary: 'Edge exporter certificate expires within 30 days. Refresh the host copy.'}
+      - {eval_time: 17m, alertname: EdgeCertificateExpiring, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - series: 'up{job="edge-node-exporter",instance="10.1.10.10:9100"}'
+        values: '1+0x20'
+      - series: 'vanlab_edge_sample_timestamp_seconds{job="edge-node-exporter",instance="10.1.10.10:9100"}'
+        values: '0+60x20'
+      - series: 'vanlab_edge_service_up{job="edge-node-exporter",instance="10.1.10.10:9100",service="tailscale"}'
+        values: '1+0x10'
+      - series: 'vanlab_edge_service_up{job="edge-node-exporter",instance="10.1.10.10:9100",service="cloudflared"}'
+        values: '1+0x10'
+      - series: 'vanlab_edge_service_up{job="edge-node-exporter",instance="10.1.10.10:9100",service="ssh"}'
+        values: '1+0x10'
+      - series: 'vanlab_edge_certificate_expiry_seconds{job="edge-node-exporter",instance="10.1.10.10:9100"}'
+        values: '4000000+0x10'
+    alert_rule_test:
+      - {eval_time: 5m, alertname: EdgeHealthMissing, exp_alerts: []}
+      - {eval_time: 5m, alertname: EdgeServiceDown, exp_alerts: []}

@@ -16,7 +16,7 @@ spec:
     matchers:
       - name: alertname
         matchType: '=~'
-        value: 'K3sMemoryHigh|K3sMemoryGrowing|VanlabHostOOMKill|VanlabRootDiskLow|VanlabRootDiskCritical|VanlabEtcd(QuorumRisk|MemberDegraded|LeaderChurn|SlowWAL|SlowCommit|ProposalFailures|PendingProposals|PeerFailures|QuotaHigh)|VanlabMqtt(ObserverFailed|ObserverMissed|IssuerMissing|RenewalPending|TrustCritical)|Nvr(HostDown|RecordingHealthMissing|RecordingFailure|MqttTrustExpiring)|VanlabMobileTest'
+        value: 'K3sMemoryHigh|K3sMemoryGrowing|VanlabHostOOMKill|VanlabRootDiskLow|VanlabRootDiskCritical|VanlabEtcd(QuorumRisk|MemberDegraded|LeaderChurn|SlowWAL|SlowCommit|ProposalFailures|PendingProposals|PeerFailures|QuotaHigh)|VanlabMqtt(ObserverFailed|ObserverMissed|IssuerMissing|RenewalPending|TrustCritical)|Nvr(HostDown|RecordingHealthMissing|RecordingFailure|MqttTrustExpiring)|Edge(HostDown|HealthMissing|ServiceDown|RootDiskLow|MemoryHigh|CertificateExpiring)|VanlabMobileTest'
     routes:
       - receiver: mobile
         groupBy: [alertname, instance]

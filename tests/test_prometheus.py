@@ -83,6 +83,25 @@ class PrometheusTest(unittest.TestCase):
     def test_etcd_rule(self):
         self.check_rules(ROLE / "files/etcd.yaml", "etcd.test.yml")
 
+    def test_edge_rules(self):
+        directory = ROOT / "deploy/edge-monitoring"
+        spec = yaml.safe_load((directory / "scrape.yaml").read_text())["spec"]
+        cert = yaml.safe_load((directory / "certificate.yaml").read_text())["spec"]
+        self.assertEqual(spec["jobName"], "edge-node-exporter")
+        self.assertEqual(spec["scheme"], "HTTPS")
+        self.assertFalse(spec["tlsConfig"].get("insecureSkipVerify"))
+        self.assertEqual(spec["tlsConfig"]["ca"]["secret"],
+                         {"name": cert["secretName"], "key": "ca.crt"})
+        self.assertEqual(spec["staticConfigs"], [{"targets": [cert["ipAddresses"][0] + ":9100"]}])
+        route = yaml.safe_load((ROLE / "files/k3s-mobile-route.yaml").read_text())
+        matcher = route["spec"]["route"]["matchers"][0]["value"]
+        rules = yaml.safe_load((directory / "rules.yaml").read_text())["spec"]["groups"][0]["rules"]
+        for rule in rules:
+            self.assertTrue(re.fullmatch(matcher, rule["alert"]))
+            self.assertEqual(rule["labels"]["namespace"], "monitoring")
+        self.assertFalse(re.fullmatch(matcher, "EdgeUnknown"))
+        self.check_rules(directory / "rules.yaml", "edge.test.yml")
+
     def test_opnsense_dashboard(self):
         path = ROOT / "manifests/monitoring/exporter/dashboard-configmap.yaml"
         dashboard = json.loads(yaml.safe_load(path.read_text())["data"]["opnsense-exporter.json"])

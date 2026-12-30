@@ -1,0 +1,192 @@
+---
+- name: Monitor edge without reconfiguring the bastion services
+  hosts: edge_hosts
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Confirm the exporter address belongs to the edge LAN interface
+      ansible.builtin.command: ip -o -4 address show dev eth0
+      register: lan
+      check_mode: false
+      changed_when: false
+      failed_when: lan.rc != 0 or ansible_host != '10.1.10.10' or 'inet 10.1.10.10/' not in lan.stdout
+
+    - name: Validate the isolated exporter filter without modifying the ruleset
+      ansible.builtin.command:
+        argv: [/usr/sbin/nft, --check, -f, '-']
+        stdin: "{{ lookup('ansible.builtin.file', 'metrics.nft') }}"
+      check_mode: false
+      changed_when: false
+
+    - name: Check for an existing exporter installation
+      ansible.builtin.command:
+        argv: [dpkg-query, -W, '-f=${Status}', prometheus-node-exporter]
+      register: exporter
+      check_mode: false
+      changed_when: false
+      failed_when: exporter.rc not in [0, 1]
+
+    - name: Check port availability before first installation
+      ansible.builtin.command: ss -H -lnt sport = :9100
+      register: listener
+      check_mode: false
+      changed_when: false
+      failed_when: listener.rc != 0 or listener.stdout | length > 0
+      when: exporter.stdout != 'install ok installed'
+
+    - name: Read only the issued edge identity from the management machine
+      ansible.builtin.command:
+        argv:
+          - kubectl
+          - --context
+          - "{{ edge_kube_context | mandatory }}"
+          - -n
+          - monitoring
+          - get
+          - secret
+          - edge-exporter-tls
+          - -o
+          - json
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      check_mode: false
+      no_log: true
+      register: identity
+      when: not ansible_check_mode or exporter.stdout == 'install ok installed'
+
+    # Even if provisioning is interrupted, a reboot must not start package defaults.
+    - name: Stage the exporter start policy before package installation
+      when: not ansible_check_mode or exporter.stdout == 'install ok installed'
+      block:
+        - name: Prepare the systemd override directory
+          ansible.builtin.file:
+            path: /etc/systemd/system/prometheus-node-exporter.service.d
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: Require filtering and TLS on every exporter start
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/prometheus-node-exporter.service.d/edge.conf
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              [Unit]
+              Wants=network-online.target
+              After=network-online.target nftables.service
+
+              [Service]
+              IPAddressDeny=any
+              IPAddressAllow=10.1.20.0/24 10.1.10.10
+              ExecStartPre=+/usr/sbin/nft -f /etc/vanlab-edge/metrics.nft
+              ExecStart=
+              ExecStart=/usr/bin/prometheus-node-exporter --web.listen-address=10.1.10.10:9100 --web.config.file=/etc/vanlab-edge/web.yml --collector.textfile.directory=/var/lib/prometheus/edge
+          notify: Restart edge exporter
+
+    - name: Install the Debian exporter without starting its plaintext listener
+      ansible.builtin.apt:
+        name: prometheus-node-exporter
+        state: present
+        install_recommends: false
+        policy_rc_d: 101
+        cache_valid_time: "{{ 0 if ansible_check_mode else 3600 }}"
+      register: package_result
+
+    - name: Configure the installed exporter
+      when: not (ansible_check_mode and package_result.changed)
+      block:
+        - name: Prepare exporter directories
+          ansible.builtin.file:
+            path: "{{ item.path }}"
+            state: directory
+            owner: "{{ item.owner }}"
+            group: prometheus
+            mode: "0750"
+          loop:
+            - {path: /etc/vanlab-edge, owner: root}
+            - {path: /var/lib/prometheus/edge, owner: prometheus}
+
+        - name: Copy the dedicated certificate and key
+          ansible.builtin.copy:
+            content: "{{ (identity.stdout | from_json).data[item] | b64decode }}"
+            dest: "/etc/vanlab-edge/{{ item }}"
+            owner: root
+            group: prometheus
+            mode: "0640"
+          loop: [tls.crt, tls.key, ca.crt]
+          no_log: true
+          diff: false
+          notify: Restart edge exporter
+
+        - name: Configure exporter TLS
+          ansible.builtin.copy:
+            dest: /etc/vanlab-edge/web.yml
+            mode: "0644"
+            content: |
+              tls_server_config:
+                cert_file: /etc/vanlab-edge/tls.crt
+                key_file: /etc/vanlab-edge/tls.key
+                min_version: TLS12
+          notify: Restart edge exporter
+
+        - name: Install the root-controlled exporter firewall transaction
+          ansible.builtin.copy:
+            src: metrics.nft
+            dest: /etc/vanlab-edge/metrics.nft
+            owner: root
+            group: root
+            mode: "0600"
+            validate: /usr/sbin/nft --check -f %s
+          notify: Restart edge exporter
+
+        - name: Install local probes and schedule
+          ansible.builtin.copy:
+            src: "{{ item.src }}"
+            dest: "{{ item.dest }}"
+            mode: "0644"
+          loop:
+            - {src: edge_health.py, dest: /usr/local/lib/vanlab-edge-health.py}
+            - {src: vanlab-edge-health.service, dest: /etc/systemd/system/vanlab-edge-health.service}
+            - {src: vanlab-edge-health.timer, dest: /etc/systemd/system/vanlab-edge-health.timer}
+          register: probes
+
+        - name: Activate TLS and the exporter filter together
+          ansible.builtin.meta: flush_handlers
+
+        - name: Enable exporter and timer
+          ansible.builtin.systemd_service:
+            name: "{{ item }}"
+            daemon_reload: "{{ probes.changed }}"
+            enabled: true
+            state: started
+          loop: [prometheus-node-exporter.service, vanlab-edge-health.timer]
+          when: not ansible_check_mode
+
+        - name: Verify the TLS listener and fresh probe output locally
+          ansible.builtin.uri:
+            url: https://10.1.10.10:9100/metrics
+            ca_path: /etc/vanlab-edge/ca.crt
+            use_proxy: false
+            return_content: true
+            timeout: 5
+          register: metrics
+          no_log: true
+          until: >-
+            metrics.status | default(0) == 200 and
+            'node_uname_info{' in metrics.content and
+            'vanlab_edge_sample_timestamp_seconds ' in metrics.content and
+            (metrics.content | regex_findall('vanlab_edge_sample_timestamp_seconds ([0-9.e+]+)') | first | float)
+            > (now().timestamp() | int - 180)
+          retries: 18
+          delay: 5
+          when: not ansible_check_mode
+
+  handlers:
+    - name: Restart edge exporter
+      ansible.builtin.systemd_service:
+        name: prometheus-node-exporter
+        daemon_reload: true
+        state: restarted

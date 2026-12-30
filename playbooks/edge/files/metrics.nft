@@ -1,0 +1,10 @@
+# Replace only our table in a single transaction on every exporter start.
+destroy table ip vanlab_edge_metrics
+table ip vanlab_edge_metrics {
+    chain input {
+        type filter hook input priority -10; policy accept;
+        ip daddr 10.1.10.10 tcp dport 9100 iifname "lo" accept
+        ip daddr 10.1.10.10 tcp dport 9100 iifname "eth0" ip saddr 10.1.20.0/24 accept
+        ip daddr 10.1.10.10 tcp dport 9100 drop
+    }
+}
