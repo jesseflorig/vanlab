@@ -59,6 +59,20 @@ Tailscale checks passed and Cloudflared reported four active connections.
 All six alert rules were healthy and inactive. The operator confirmed both
 the synthetic EdgeServiceDown notification and recovery on the phone.
 
+## 24-hour verification — 2026-12-30
+
+At 18:44 UTC, Prometheus returned 2,880 samples for
+`count_over_time(up{job="edge-node-exporter"}[24h])` and a minimum of
+one for the same window. All three local service probes stayed at one and
+Cloudflared reported at least four connections. The six alert rules were
+healthy and inactive at review. The certificate, scrape, rules and shared
+mobile route specifications matched the live resources.
+
+The local Tailscale check stayed green during a remote connectivity failure.
+If a remote client cannot reach the dashboard, compare a discovery ping
+with `tailscale ping --tsmp` to edge from that client. Record whether the
+connection is direct or relayed before interpreting the service probe.
+
 ## Edge receive-drop baseline
 
 On edge `eth0`, expect about **0.5 receive drops per second** with the
