@@ -1,0 +1,34 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: opnsense-host-alerts
+  namespace: monitoring
+  labels: {release: kube-prometheus-stack}
+spec:
+  groups:
+    - name: opnsense.host
+      rules:
+        - alert: OpnsenseHostMetricsDown
+          expr: |
+            up{job="opnsense-node-exporter"} == 0 or absent(up{job="opnsense-node-exporter"})
+          for: 2m
+          labels: {namespace: monitoring, severity: critical}
+          annotations:
+            summary: 'OPNsense host metrics unavailable. Check the cluster interface and plugin.'
+        - alert: OpnsenseRootDiskLow
+          expr: |
+            min by(instance) (node_filesystem_avail_bytes{job="opnsense-node-exporter",mountpoint="/"}
+              / node_filesystem_size_bytes{job="opnsense-node-exporter",mountpoint="/"}) < 0.25
+          for: 5m
+          labels: {namespace: monitoring, severity: warning}
+          annotations:
+            summary: 'OPNsense root disk has less than 25% free.'
+        - alert: OpnsenseMemoryPressure
+          expr: |
+            (node_memory_free_bytes{job="opnsense-node-exporter"} + node_memory_inactive_bytes{job="opnsense-node-exporter"})
+              / node_memory_size_bytes{job="opnsense-node-exporter"} < 0.10
+            and on(instance) (node_memory_swap_used_bytes{job="opnsense-node-exporter"} > 0)
+          for: 10m
+          labels: {namespace: monitoring, severity: warning}
+          annotations:
+            summary: 'OPNsense has low free and inactive memory with swap in use.'

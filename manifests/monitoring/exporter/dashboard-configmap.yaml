@@ -199,7 +199,7 @@ data:
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "description": "The current status of OPNsense (1 = up, 0 = down)",
+          "description": "API collection status. A failed collector can set this to zero while the firewall is running. Check endpoint errors and individual services.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -252,12 +252,12 @@ data:
                     "0": {
                       "color": "semi-dark-red",
                       "index": 1,
-                      "text": "Down"
+                      "text": "Collection error"
                     },
                     "1": {
                       "color": "semi-dark-green",
                       "index": 0,
-                      "text": "Up"
+                      "text": "OK"
                     }
                   },
                   "type": "value"
@@ -312,12 +312,12 @@ data:
               "editorMode": "code",
               "expr": "opnsense_up{opnsense_instance=\"$opnsense_instance\"}",
               "instant": false,
-              "legendFormat": "{{opnsense_instance}} Status",
+              "legendFormat": "{{opnsense_instance}} API collection",
               "range": true,
               "refId": "A"
             }
           ],
-          "title": "OPNSense Status",
+          "title": "OPNsense API collection",
           "transparent": true,
           "type": "timeseries"
         },
@@ -1623,7 +1623,7 @@ data:
                 "uid": "prometheus"
               },
               "editorMode": "code",
-              "expr": "opnsense_interfaces_input_errors_total{opnsense_instance=\"$opnsense_instance\"}",
+              "expr": "opnsense_interfaces_output_errors_total{opnsense_instance=\"$opnsense_instance\"}",
               "hide": false,
               "instant": false,
               "legendFormat": "OUTPUT Errors  {{device}} - {{interface}}",

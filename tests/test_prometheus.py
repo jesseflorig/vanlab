@@ -1,5 +1,6 @@
 """Use Ansible's Python with Helm and promtool on PATH. No cluster required."""
 from pathlib import Path
+import json
 import re
 import subprocess
 import tempfile
@@ -100,6 +101,41 @@ class PrometheusTest(unittest.TestCase):
             self.assertEqual(rule["labels"]["namespace"], "monitoring")
         self.assertFalse(re.fullmatch(matcher, "EdgeUnknown"))
         self.check_rules(directory / "rules.yaml", "edge.test.yml")
+
+    def test_opnsense_dashboard(self):
+        path = ROOT / "manifests/monitoring/exporter/dashboard-configmap.yaml"
+        dashboard = json.loads(yaml.safe_load(path.read_text())["data"]["opnsense-exporter.json"])
+        panels = {p["title"]: p for p in dashboard["panels"]}
+        errors = panels["[TOTAL] Errors By Interface"]["targets"]
+        self.assertEqual([t["expr"].split("{")[0] for t in errors], [
+            "opnsense_interfaces_input_errors_total", "opnsense_interfaces_output_errors_total"
+        ])
+        self.assertIn("opnsense_up", panels["OPNsense API collection"]["targets"][0]["expr"])
+
+    def test_opnsense_rules(self):
+        directory = ROOT / "deploy/opnsense-monitoring"
+        mobile = yaml.safe_load((directory / "mobile.yaml").read_text())["spec"]
+        pattern = mobile["route"]["matchers"][0]["value"]
+        self.assertFalse(re.fullmatch(pattern, "OpnsenseUnknown"))
+        self.assertTrue(mobile["receivers"][0]["webhookConfigs"][0]["sendResolved"])
+        for path, fixture in [("api-rules.yaml", "opnsense-api.test.yml"),
+                              ("host/rules.yaml", "opnsense-host.test.yml")]:
+            for rule in yaml.safe_load((directory / path).read_text())["spec"]["groups"][0]["rules"]:
+                self.assertTrue(re.fullmatch(pattern, rule["alert"]))
+                self.assertEqual(rule["labels"]["namespace"], "monitoring")
+            self.check_rules(directory / path, fixture)
+
+    def test_opnsense_host(self):
+        directory = ROOT / "deploy/opnsense-monitoring/host"
+        scrape = yaml.safe_load((directory / "scrape.yaml").read_text())["spec"]
+        self.assertEqual(scrape["staticConfigs"], [{"targets": ["10.1.20.1:9100"]}])
+        data = yaml.safe_load((directory / "dashboard.yaml").read_text())["data"]
+        panels = json.loads(data["opnsense-host.json"])["panels"]
+        self.assertEqual(len(panels), 10)
+        for panel in panels:
+            for target in panel["targets"]:
+                self.assertIn('job="' + scrape["jobName"] + '"', target["expr"])
+                self.assertNotIn("MemAvailable", target["expr"])
 
     def test_nvr_rules(self):
         directory = ROOT / "manifests/monitoring/exporter"
