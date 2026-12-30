@@ -39,6 +39,17 @@ Gitea is authoritative. GitHub is a public copy of main. Review all outgoing com
 3. Run `make merge` on the reviewed branch to merge on Gitea and run `make sync`. After a web merge, run `make sync` yourself from a clean checkout. Plain Git pulls have no publication side effects.
 4. Run `make mirror-check` for a read-only comparison of local main and both live main commits. A mismatch or network failure returns a nonzero status.
 
+Gitea checks new PRs for conflicts in the background. `make merge` polls
+for readiness for up to 30 seconds and sends at most one merge request.
+If the PR changes while waiting, review it again. If readiness times out,
+check for conflicts with main before retrying.
+
+After an HTTP refusal or connection failure, run `git fetch gitea` and
+`git merge-base --is-ancestor <reviewed-commit> gitea/main`. If the commit
+is already on main, run `make sync`. Otherwise inspect the PR and the
+reported error before retrying. If the fetch failed, verify the PR on
+Gitea before taking further action.
+
 ### Publishing main from your Mac
 
 Use your existing SSH access to Gitea on port 30022 and the owner account on github.com. The GitHub publisher ruleset limits main updates to the owner. A separate history ruleset blocks force pushes and branch deletion for everyone. GitHub recognizes the account, so the owner must still avoid editing main through the web UI.
