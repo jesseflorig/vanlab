@@ -106,13 +106,16 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(self.git("-C", "public", "show-ref"), before)
 
 
+READY_PR = {"number": 1, "mergeable": True, "head": {"ref": "feature", "sha": "tip", "repo": {"id": 1}},
+            "base": {"ref": "main", "repo": {"id": 1}}}
+CHECKING_PR = dict(READY_PR, mergeable=False)
+
+
 class PullRequestTest(unittest.TestCase):
     @patch.object(gitea_pr, "api")
     @patch.object(gitea_pr, "git", side_effect=["feature", "tip", ""])
     def test_merge_pins_reviewed_commit(self, git, api):
-        pr = {"number": 1, "head": {"ref": "feature", "sha": "tip", "repo": {"id": 1}},
-              "base": {"ref": "main", "repo": {"id": 1}}}
-        api.side_effect = [[pr], None, {"merged": True}]
+        api.side_effect = [[READY_PR], None, {"merged": True}]
         gitea_pr.run("merge")
         api.assert_any_call("/1/merge", {"Do": "merge", "head_commit_id": "tip",
                                          "delete_branch_after_merge": False})
@@ -132,3 +135,72 @@ class PullRequestTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             gitea_pr.run("create")
         api.assert_not_called()
+
+    @patch.object(gitea_pr.time, "sleep")
+    @patch.object(gitea_pr, "api")
+    @patch.object(gitea_pr, "git", side_effect=["feature", "tip", ""])
+    def test_merge_waits_for_the_conflict_check(self, git, api, sleep):
+        api.side_effect = [[CHECKING_PR], CHECKING_PR, READY_PR, None, {"merged": True}]
+        gitea_pr.run("merge")
+        self.assertEqual([call.args[0] for call in api.call_args_list],
+                         ["?state=open&limit=50", "/1", "/1", "/1/merge", "/1"])
+
+    @patch.object(gitea_pr.time, "sleep")
+    @patch.object(gitea_pr.time, "monotonic", side_effect=[0, 10, 31])
+    @patch.object(gitea_pr, "api")
+    @patch.object(gitea_pr, "git", side_effect=["feature", "tip", ""])
+    def test_never_mergeable_is_not_merged(self, git, api, monotonic, sleep):
+        api.side_effect = [[CHECKING_PR], CHECKING_PR]
+        with self.assertRaisesRegex(SystemExit, "still not mergeable"):
+            gitea_pr.run("merge")
+        self.assertNotIn("/1/merge", [call.args[0] for call in api.call_args_list])
+
+    @patch.object(gitea_pr.time, "sleep")
+    @patch.object(gitea_pr.time, "monotonic", side_effect=[0, 29, 31])
+    @patch.object(gitea_pr, "api")
+    @patch.object(gitea_pr, "git", side_effect=["feature", "tip", ""])
+    def test_late_ready_response_cannot_merge(self, git, api, monotonic, sleep):
+        api.side_effect = [[CHECKING_PR], READY_PR]
+        with self.assertRaisesRegex(SystemExit, "still not mergeable"):
+            gitea_pr.run("merge")
+        api.assert_called_with("/1", timeout=1)
+
+    @patch.object(gitea_pr.time, "sleep")
+    @patch.object(gitea_pr, "api")
+    @patch.object(gitea_pr, "git", side_effect=["feature", "tip", ""])
+    def test_reviewed_branch_changes_while_waiting(self, git, api, sleep):
+        changed = dict(READY_PR, head=dict(READY_PR["head"], sha="new"))
+        api.side_effect = [[CHECKING_PR], changed]
+        with self.assertRaisesRegex(SystemExit, "PR changed"):
+            gitea_pr.run("merge")
+        self.assertEqual(api.call_count, 2)
+
+
+class ApiTest(unittest.TestCase):
+    """Runs the real request code with curl replaced."""
+
+    def call(self, stdout="", stderr="", code=0):
+        done = subprocess.CompletedProcess([], code, stdout, stderr)
+        with patch.object(gitea_pr, "git", return_value="username=user\npassword=test-only"), \
+                patch.object(gitea_pr.subprocess, "run", return_value=done):
+            return gitea_pr.api("/1")
+
+    def test_reads_the_body_and_accepts_an_empty_one(self):
+        self.assertEqual(self.call('{"number": 1}\n200'), {"number": 1})
+        self.assertIsNone(self.call("\n200"))
+
+    def test_refusal_shows_status_and_reason(self):
+        with self.assertRaises(SystemExit) as error:
+            self.call('{"message": "Please try again later"}\n\n405')
+        self.assertEqual(str(error.exception), "Gitea answered HTTP 405: Please try again later")
+        with self.assertRaisesRegex(SystemExit, "HTTP 502: no reason given"):
+            self.call("<html>Bad gateway</html>\n502")
+
+    def test_connection_failure_is_reported_as_one(self):
+        with self.assertRaises(SystemExit) as error:
+            self.call("\n000", "curl: (7) Failed to connect", 7)
+        self.assertEqual(str(error.exception), "Could not reach Gitea (curl exit 7)")
+
+    def test_credentials_are_not_echoed(self):
+        with self.assertRaisesRegex(SystemExit, "HTTP 403: no reason given"):
+            self.call('{"message":"test-only"}\n403')
