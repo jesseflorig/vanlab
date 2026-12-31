@@ -5,6 +5,14 @@ from playbooks.network import opnsense_monitoring as monitor
 
 
 class PluginTest(unittest.TestCase):
+    @patch("subprocess.check_output", return_value="fixture\n")
+    def test_vault_value_uses_stdin(self, decrypt):
+        self.assertEqual(monitor.inventory_value("plain"), "plain")
+        decrypt.assert_not_called()
+        self.assertEqual(monitor.inventory_value({"__ansible_vault": "cipher"}), "fixture")
+        decrypt.assert_called_once_with(["ansible-vault", "decrypt", "--output", "-"],
+                                        input="cipher", text=True)
+
     def setUp(self):
         self.writes = []
         self.rules = {}
