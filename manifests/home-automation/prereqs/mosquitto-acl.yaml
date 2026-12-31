@@ -1,0 +1,17 @@
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+    annotations:
+        argocd.argoproj.io/sync-wave: '5'
+    creationTimestamp: null
+    name: mosquitto-acl
+    namespace: home-automation
+spec:
+    encryptedData:
+        topics: AgBIGYWBc7ztDQPl9P2Xq0vbNlvpgsOiB4tRJkix0h/fEhxDN5v08P10TRqnN+WIN4Y/9IEKqv/y7h+djWvJmaKCv4wX93Q4B6fDuNqOB/gkNhu6lA5z+MP8ThsIMVdd18sTSeVF7mxQYjewQZ2BmJy+XGspli+9h+4I/SndVpkvLk9U+0ERAlpc38AeQJiLvtUKlb19db8EA3j8UhjYTWoafdDaG1SuMEXAjVHFiLsDOY6R4jjLX+RMX9swnxLjvSFCKegfMGVZnz/INJo/zPZAUXx11XfPv9ox8GkDNaHZJNIWolGHh9PzQn0w3BowLIZeQnoKP6TNVYKIgG4wPEZ/vCAPZsCZyZHzre/fneUwEGOjHh6W1I66J3I6+rM8O6HmQ1yH56/k3MmoRTuEf4kVtXlRs7j/eY/YlxxlDpM+MLgjgy2WpAZHKi7RuNj7ewyM81HOQ328UW9RnZ2oO5f0OOXdRLkBKMwQOwMXzHSWu8mCJ+jf4FYD7IKrNh4X/j9MGKZ6nba9MCg/vT+kGiDjovcrXstf4THUtdvn4QmlCGfGtBfXsKWHYWbJSOjrA/6bzUH8rIJ76mW89iqB0ou7F5Wwld8zlT87uQ4gwCmqHmc66/GEoE5D4e4CkgpiJVB4OFvyigxwpURRC4Gradi1Fi/xluxIVl11Eu08RsKSjKlES81zWZqnLaglQsOzqy4ap5n+cGOr10F86tcQXBM2nd8WfIeHodox90rzhPbSvWWwy6Kz598zprLGCKiCTKvxs/GohRe4KFCmdGK6QZkpBCRRfQkwNeLm4vmjrZRoBFOKEw3nc0qfMFwEPTbcIXU3LUF3ZwoTbgqEQNLzxTsLEbpJugubIa39iIBkLyxtFxVK6EbDbjAV2kh96RfO3YWku8vjFTbyziPtm7qYRFGjruCfiEnS5ZWUgff3vbM0DRLpDv8H4E4J+0woMcTNM7ZLjwPaEanzcfxhmyk1IcvkBnIoeNTaivL+oj7cFspaOSeOn/S/yBMVdD9UQKpPWHvNgQhFQgoHL4apGvwgi2C+LIUpvT4agn71z0oUDonI1oeYSBwXvUBrWgO1HmolDIhjekt6lqluIcm5O3Ep8xwrABg05jf2fN6BTkgS9Vz5bBWDY9yRbYRizEOu4A5VyUeHIEUkfzXZCkmo49TC2eU2k9vWxZzjRTyrmAkoRO86HnOOu8qI/0DcNVCOb702EasK46KLlt18PNNu/wDb
+    template:
+        metadata:
+            creationTimestamp: null
+            name: mosquitto-acl
+            namespace: home-automation
+        type: Opaque

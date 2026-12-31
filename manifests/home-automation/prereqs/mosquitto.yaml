@@ -23,6 +23,7 @@ data:
     require_certificate false
     allow_anonymous false
     password_file /mosquitto/passwd/passwordfile
+    acl_file /mosquitto/acl/topics
     persistence true
     persistence_location /mosquitto/data/
     log_dest stdout
@@ -60,7 +61,7 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "6"
     configmap.reloader.stakater.com/reload: "mosquitto-config"
-    secret.reloader.stakater.com/reload: "mosquitto-tls,mosquitto-passwords"
+    secret.reloader.stakater.com/reload: "mosquitto-tls,mosquitto-passwords,mosquitto-acl"
 spec:
   replicas: 1
   strategy:
@@ -95,6 +96,9 @@ spec:
             - name: passwd
               mountPath: /mosquitto/passwd
               readOnly: true
+            - name: acl
+              mountPath: /mosquitto/acl
+              readOnly: true
       volumes:
         - name: config
           configMap:
@@ -114,6 +118,12 @@ spec:
         - name: passwd
           secret:
             secretName: mosquitto-passwords
+        - name: acl
+          secret:
+            secretName: mosquitto-acl
+            items:
+              - key: topics
+                path: topics
 
 ---
 # ── Service ───────────────────────────────────────────────────────────────────

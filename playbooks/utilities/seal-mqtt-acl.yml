@@ -1,0 +1,68 @@
+---
+# Seal topic permissions independently of passwords and unrelated application Secrets.
+- name: Seal Fleet1 IoT permissions for the Vanlab broker
+  hosts: servers[0]
+  gather_facts: false
+  become: true
+  vars:
+    fleet_inventory: "{{ playbook_dir }}/../../../fleet1-iot"
+    acl_name: mosquitto-acl
+  tasks:
+    - name: Generate exact topic permissions from the trusted private checkout
+      ansible.builtin.command:
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -B
+          - "{{ playbook_dir }}/../../scripts/mqtt_acl.py"
+          - "{{ fleet_inventory }}"
+      delegate_to: localhost
+      become: false
+      register: acl
+      changed_when: false
+      no_log: true
+
+    - name: Seal permissions through stdin
+      ansible.builtin.command:
+        argv: [kubeseal, --controller-namespace, kube-system, --controller-name, sealed-secrets-controller, --format, json]
+        stdin: "{{ resource | to_json }}"
+      vars:
+        resource:
+          apiVersion: v1
+          kind: Secret
+          type: Opaque
+          metadata:
+            namespace: home-automation
+            name: "{{ acl_name }}"
+          data:
+            topics: "{{ acl.stdout | b64encode }}"
+      environment:
+        KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+      register: result
+      changed_when: false
+      no_log: true
+
+    - name: Verify the ACL resource before saving
+      ansible.builtin.assert:
+        that:
+          - sealed.kind == 'SealedSecret'
+          - sealed.metadata.name == acl_name
+          - sealed.metadata.namespace == 'home-automation'
+          - sealed.spec.encryptedData.keys() | list == ['topics']
+          - sealed.spec.encryptedData.topics | length > 0
+      vars:
+        sealed: "{{ result.stdout | from_json }}"
+      no_log: true
+
+    - name: Save only the encrypted ACL ahead of the broker wave
+      ansible.builtin.copy:
+        content: "{{ (result.stdout | from_json) | combine(wave, recursive=true) | to_nice_yaml }}"
+        dest: "{{ playbook_dir }}/../../manifests/home-automation/prereqs/mosquitto-acl.yaml"
+        mode: "0600"
+      vars:
+        wave:
+          metadata:
+            annotations:
+              argocd.argoproj.io/sync-wave: "5"
+      delegate_to: localhost
+      become: false
+      no_log: true
