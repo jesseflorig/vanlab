@@ -16,32 +16,48 @@ spec:
       labels:
         app: opnsense-exporter
     spec:
+      automountServiceAccountToken: false
+      hostAliases:
+        - ip: "10.1.1.1"
+          hostnames: [opnsense.fleet1.lan]
+      volumes:
+        - name: api-trust
+          configMap:
+            name: opnsense-api-ca
+            items:
+              - {key: ca.crt, path: ca.crt}
       containers:
         - name: opnsense-exporter
           image: ghcr.io/athennamind/opnsense-exporter:0.0.14
           args:
-            - --opnsense.address=10.1.1.1
+            - --opnsense.address=opnsense.fleet1.lan
+            - --exporter.disable-ipsec
+            - --exporter.disable-openvpn
             - --exporter.instance-label=opnsense
+          volumeMounts:
+            - name: api-trust
+              mountPath: /etc/opnsense-trust
+              readOnly: true
           ports:
             - name: metrics
               containerPort: 8080
               protocol: TCP
           env:
-            - name: OPNSENSE_EXPORTER_OPS_HOST
-              value: "10.1.1.1"
+            - name: SSL_CERT_FILE
+              value: /etc/opnsense-trust/ca.crt
             - name: OPNSENSE_EXPORTER_OPS_PROTOCOL
               value: "https"
             - name: OPNSENSE_EXPORTER_OPS_INSECURE
-              value: "true"
+              value: "false"
             - name: OPNSENSE_EXPORTER_OPS_API_KEY
               valueFrom:
                 secretKeyRef:
-                  name: opnsense-exporter-credentials
+                  name: opnsense-monitoring-credentials
                   key: api-key
             - name: OPNSENSE_EXPORTER_OPS_API_SECRET
               valueFrom:
                 secretKeyRef:
-                  name: opnsense-exporter-credentials
+                  name: opnsense-monitoring-credentials
                   key: api-secret
           resources:
             requests:
@@ -50,15 +66,16 @@ spec:
             limits:
               cpu: 200m
               memory: 128Mi
+          # The landing page checks HTTP availability without running collectors.
           livenessProbe:
             httpGet:
-              path: /metrics
-              port: 8080
+              path: /
+              port: metrics
             initialDelaySeconds: 10
             periodSeconds: 30
           readinessProbe:
             httpGet:
-              path: /metrics
-              port: 8080
+              path: /
+              port: metrics
             initialDelaySeconds: 5
             periodSeconds: 10

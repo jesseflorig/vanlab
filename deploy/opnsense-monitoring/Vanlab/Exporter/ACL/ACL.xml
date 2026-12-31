@@ -1,0 +1,13 @@
+<acl>
+    <vanlab-exporter-reads>
+        <name>Vanlab: Exporter reads</name>
+        <patterns>
+            <pattern>api/diagnostics/traffic/interface</pattern>
+            <pattern>api/routing/settings/searchGateway</pattern>
+            <pattern>api/core/firmware/status</pattern>
+            <pattern>api/cron/settings/searchJobs</pattern>
+            <pattern>api/unbound/diagnostics/stats</pattern>
+            <pattern>api/wireguard/service/show</pattern>
+        </patterns>
+    </vanlab-exporter-reads>
+</acl>

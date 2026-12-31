@@ -199,7 +199,7 @@ data:
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "description": "API collection status. A failed collector can set this to zero while the firewall is running. Check endpoint errors and individual services.",
+          "description": "System status from the OPNsense API. Zero can indicate a denied status request or a system health problem. Check gateway and other collector errors separately.",
           "fieldConfig": {
             "defaults": {
               "color": {

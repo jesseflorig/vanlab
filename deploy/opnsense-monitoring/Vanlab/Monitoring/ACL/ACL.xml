@@ -1,0 +1,8 @@
+<acl>
+    <vanlab-service-search>
+        <name>Vanlab: Service status only</name>
+        <patterns>
+            <pattern>api/core/service/search</pattern>
+        </patterns>
+    </vanlab-service-search>
+</acl>
