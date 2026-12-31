@@ -12,6 +12,22 @@ EXPORTER = ROOT / "manifests/monitoring/exporter"
 
 
 class ServiceAclTest(unittest.TestCase):
+    def test_exporter_grant_is_limited_to_collector_reads(self):
+        path = ROOT / "deploy/opnsense-monitoring/Vanlab/Exporter/ACL/ACL.xml"
+        root = ET.parse(path).getroot()
+        self.assertEqual(root.tag, "acl")
+        grant, = root
+        self.assertEqual(grant.tag, "vanlab-exporter-reads")
+        self.assertEqual([child.tag for child in grant], ["name", "patterns"])
+        self.assertEqual([node.text for node in grant.find("patterns")], [
+            "api/diagnostics/traffic/interface",
+            "api/routing/settings/searchGateway",
+            "api/core/firmware/status",
+            "api/cron/settings/searchJobs",
+            "api/unbound/diagnostics/stats",
+            "api/wireguard/service/show",
+        ])
+
     def test_only_service_search_is_granted(self):
         path = ROOT / "deploy/opnsense-monitoring/Vanlab/Monitoring/ACL/ACL.xml"
         root = ET.parse(path).getroot()

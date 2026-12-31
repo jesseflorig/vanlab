@@ -12,9 +12,9 @@ and excludes the initial system health request. Check both signals.
 increase(opnsense_exporter_endpoint_errors_total{job="opnsense-exporter"}[15m]) > 0
 ```
 
-## Proposed monitoring identity and TLS cutover (100)
+## Monitoring identity and TLS cutover (100)
 
-**Local plan only.** Both manifests directories are watched by Argo CD.
+Both manifests directories are watched by Argo CD.
 Stage the prerequisites first in a separate approved change. Keep the
 current credential available for rollback until the replacement is verified.
 Do not publish the Deployment before the new Secret and CA are ready.
@@ -28,7 +28,7 @@ exporter's landing page. Prometheus still checks /metrics every minute.
 | API path | Proposed treatment |
 | --- | --- |
 | `core/system/status` | Require System Status for the health signal. Review the bundled dismiss action. |
-| `routing/settings/searchGateway` | Require System Gateways for the four dashboard panels. Also verify `routes/gateway/status`, which returned 403 separately. |
+| `routing/settings/searchGateway` | Grant only the search action. It includes gateway status. The pinned exporter does not call `routes/gateway/status`. |
 | `ipsec/sessions/search_phase1` | Disable IPsec collection. No grant. |
 | `openvpn/service/search_sessions` | Disable OpenVPN collection. No grant. |
 
@@ -44,9 +44,8 @@ exporter's landing page. Prometheus still checks /metrics every minute.
    Add only reviewed privileges needed by enabled collectors. Check service
    controls and settings actions separately. Denying config writes alone
    does not establish that operational actions are blocked.
-3. System Gateways covers the entire routing settings API. Verify effective
-   restrictions on an isolated firewall before granting it. If the scope is
-   too broad, defer gateway metrics and record the limitation. Never test
+3. Leave System Gateways unassigned. It covers the entire routing settings
+   API. Use the exact exporter reads below instead. Never test
    destructive calls on the live router. Keep plugin configuration, firewall
    administration and firmware installation out of the monitoring role.
    The separate 403 on `nodeexporter/general/get` concerns provisioning only.
@@ -56,23 +55,27 @@ exporter's landing page. Prometheus still checks /metrics every minute.
    user with deployment automation. Verify the read calls with TLS enabled
    before staging anything. Never log response data or credentials.
 
-### Service search ACL
+### Service search and exporter ACLs
 
 Exporter 0.0.14 uses only `api/core/service/search` for service status.
 The built-in Status Services privilege also covers service controls.
 Keep System Deny config write and leave Status Services unassigned.
 
 1. Back up the firewall configuration. From this directory install
-   `Vanlab/Monitoring/ACL/ACL.xml` under
-   `/usr/local/opnsense/mvc/app/models/`, preserving its relative path.
+   `Vanlab/Monitoring/ACL/ACL.xml` and `Vanlab/Exporter/ACL/ACL.xml` under
+   `/usr/local/opnsense/mvc/app/models/`, preserving their relative paths.
    Use root-owned directories (0755) and file (0644). Stop on a conflicting
    file. This separate module is outside the configuration backup.
 2. Allow up to one hour for ACL cache expiry on 26.1.11. Assign only
-   the additional privilege **Vanlab: Service status only** to the pilot.
+   the additional privileges **Vanlab: Service status only** and
+   **Vanlab: Exporter reads** to the pilot. The latter permits interface
+   traffic, gateway search, firmware status, cron search, Unbound stats
+   and WireGuard status. Cron results can include command arguments.
+   Do not log response bodies.
 3. Verify the pilot gets HTTP 200 and the expected service rows. Use the
    firewall's ACL evaluator to check start, stop and restart are denied
    without invoking those endpoints. Recheck after upgrades or restores.
-4. To roll back, revoke the custom privilege and verify search returns 403.
+4. To roll back, revoke the custom privileges and verify search returns 403.
    Leave the module unassigned until removal is approved.
 
 ### Staging and acceptance
