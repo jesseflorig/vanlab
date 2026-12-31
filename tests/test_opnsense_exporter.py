@@ -2,12 +2,26 @@
 import json
 from pathlib import Path
 import unittest
+import xml.etree.ElementTree as ET
 
 import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPORTER = ROOT / "manifests/monitoring/exporter"
+
+
+class ServiceAclTest(unittest.TestCase):
+    def test_only_service_search_is_granted(self):
+        path = ROOT / "deploy/opnsense-monitoring/Vanlab/Monitoring/ACL/ACL.xml"
+        root = ET.parse(path).getroot()
+        self.assertEqual(root.tag, "acl")
+        grant, = root
+        self.assertEqual(grant.tag, "vanlab-service-search")
+        self.assertEqual([child.tag for child in grant], ["name", "patterns"])
+        pattern, = grant.find("patterns")
+        self.assertEqual(pattern.tag, "pattern")
+        self.assertEqual(pattern.text, "api/core/service/search")
 
 
 class ExporterTest(unittest.TestCase):

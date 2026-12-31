@@ -38,7 +38,7 @@ exporter's landing page. Prometheus still checks /metrics every minute.
    group or shell access. Review effective inherited privileges. Start with
    System Deny config write. Use the [26.1.11 ACL definitions](https://github.com/opnsense/core/blob/26.1.11/src/opnsense/mvc/app/models/OPNsense/Core/ACL/ACL.xml)
    and verify the installed version before assigning privileges.
-2. Preserve the existing dashboard and alert inputs. Check Status Services,
+2. Preserve the existing dashboard and alert inputs. Use the service search ACL below,
    Diagnostics Netstat, ARP Table, Firewall statistics and Reporting Traffic
    against the [pinned collector list](https://github.com/AthennaMind/opnsense-exporter/tree/v0.0.14).
    Add only reviewed privileges needed by enabled collectors. Check service
@@ -55,6 +55,25 @@ exporter's landing page. Prometheus still checks /metrics every minute.
    `opnsense_monitoring_api_secret`. Do not reuse another key or share a
    user with deployment automation. Verify the read calls with TLS enabled
    before staging anything. Never log response data or credentials.
+
+### Service search ACL
+
+Exporter 0.0.14 uses only `api/core/service/search` for service status.
+The built-in Status Services privilege also covers service controls.
+Keep System Deny config write and leave Status Services unassigned.
+
+1. Back up the firewall configuration. From this directory install
+   `Vanlab/Monitoring/ACL/ACL.xml` under
+   `/usr/local/opnsense/mvc/app/models/`, preserving its relative path.
+   Use root-owned directories (0755) and file (0644). Stop on a conflicting
+   file. This separate module is outside the configuration backup.
+2. Allow up to one hour for ACL cache expiry on 26.1.11. Assign only
+   the additional privilege **Vanlab: Service status only** to the pilot.
+3. Verify the pilot gets HTTP 200 and the expected service rows. Use the
+   firewall's ACL evaluator to check start, stop and restart are denied
+   without invoking those endpoints. Recheck after upgrades or restores.
+4. To roll back, revoke the custom privilege and verify search returns 403.
+   Leave the module unassigned until removal is approved.
 
 ### Staging and acceptance
 
