@@ -22,10 +22,19 @@ RULES = [
 ]
 
 
+def inventory_value(value):
+    if isinstance(value, str):
+        return value
+    return subprocess.check_output(
+        ["ansible-vault", "decrypt", "--output", "-"],
+        input=value["__ansible_vault"], text=True).strip()
+
+
 def client():
     inventory = json.loads(subprocess.check_output(
         ["ansible-inventory", "-i", "hosts.ini", "--host", "opnsense"]))
-    pair = inventory["opnsense_api_key"] + ":" + inventory["opnsense_api_secret"]
+    pair = ":".join(inventory_value(inventory["opnsense_api_" + field])
+                    for field in ("key", "secret"))
     auth = base64.b64encode(pair.encode()).decode()
 
     def request(path, data=None):

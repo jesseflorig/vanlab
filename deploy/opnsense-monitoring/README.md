@@ -22,10 +22,10 @@ Do not publish the Deployment before the new Secret and CA are ready.
 On December 30 the live exporter used the deployment credential and skipped
 TLS verification. The API returned 200 for service search and 403 for the
 four calls below. Each denial appeared 45 times in five minutes because
-both Kubernetes probes also scraped metrics. The proposed probes use the
+both Kubernetes probes also scraped metrics. The current probes use the
 exporter's landing page. Prometheus still checks /metrics every minute.
 
-| API path | Proposed treatment |
+| API path | Treatment |
 | --- | --- |
 | `core/system/status` | Require System Status for the health signal. Review the bundled dismiss action. |
 | `routing/settings/searchGateway` | Grant only the search action. It includes gateway status. The pinned exporter does not call `routes/gateway/status`. |
@@ -65,7 +65,7 @@ Keep System Deny config write and leave Status Services unassigned.
    `Vanlab/Monitoring/ACL/ACL.xml` and `Vanlab/Exporter/ACL/ACL.xml` under
    `/usr/local/opnsense/mvc/app/models/`, preserving their relative paths.
    Use root-owned directories (0755) and file (0644). Stop on a conflicting
-   file. This separate module is outside the configuration backup.
+   file. Both modules are outside the configuration backup.
 2. Allow up to one hour for ACL cache expiry on 26.1.11. Assign only
    the additional privileges **Vanlab: Service status only** and
    **Vanlab: Exporter reads** to the pilot. The latter permits interface
@@ -76,7 +76,45 @@ Keep System Deny config write and leave Status Services unassigned.
    firewall's ACL evaluator to check start, stop and restart are denied
    without invoking those endpoints. Recheck after upgrades or restores.
 4. To roll back, revoke the custom privileges and verify search returns 403.
-   Leave the module unassigned until removal is approved.
+   Leave the modules unassigned until removal is approved.
+
+### Recovery after a firewall upgrade or restore
+
+On 26.1.11_10 both installed hashes matched Git and a fresh scan without
+the cache loaded one service action and six exporter actions. Neither file
+belongs to a package. Survival across firmware changes is unverified.
+Before maintenance back up the configuration and retain the matching Git
+revision. After maintenance compare both files from this directory.
+
+```sh
+shasum -a 256 Vanlab/*/ACL/ACL.xml
+ssh opnsense 'sha256 /usr/local/opnsense/mvc/app/models/Vanlab/*/ACL/ACL.xml'
+```
+
+If either file is missing, review the installed controllers for changes
+to the seven actions first. Transfer the reviewed Vanlab tree to a private
+staging directory on the firewall and compare hashes again. From that
+directory on the firewall run the following for missing modules only.
+
+```sh
+set -eu
+for m in Monitoring Exporter; do
+  src="Vanlab/$m/ACL/ACL.xml"
+  dst="/usr/local/opnsense/mvc/app/models/Vanlab/$m/ACL"
+  if test -e "$dst/ACL.xml"; then
+    cmp "$src" "$dst/ACL.xml"
+    continue
+  fi
+  sudo install -d -o root -g wheel -m 0755 "$dst"
+  sudo install -o root -g wheel -m 0644 "$src" "$dst/ACL.xml"
+done
+```
+
+Wait for cache expiry, confirm both grants remain assigned, then repeat
+the permission checks above. Verify all seven reads, two gateway series
+and five critical services. A cached privilege can mask a missing file.
+Check the independent host exporter while repairing API access.
+Never substitute the deployment account or broaden privileges for recovery.
 
 ### Staging and acceptance
 
@@ -96,15 +134,30 @@ Keep System Deny config write and leave Status Services unassigned.
    baseline. Check approved endpoints, all remaining 403s and the health
    response. A successful landing page alone cannot prove API access.
 4. After review, publish the exporter and dashboard changes. Verify both
-   monitoring apps sync, the four alerts evaluate, all five monitored
+   monitoring apps sync, all API alerts evaluate, all five monitored
    services report and the host exporter remains healthy. Check two
    scrapes and 15 minutes of endpoint errors. Confirm no VPN requests
    and approximately one API collection per minute without manual probes.
-5. On regression, revert the Deployment through GitOps. If a return to
-   unverified TLS is unacceptable, pause the cutover and keep independent
-   host monitoring. After acceptance, plan a separately approved rotation
-   of the shared deployment credential and removal of the old sealed copy
-   after inventorying its consumers.
+5. On regression, keep verified TLS and the dedicated identity. Restore
+   the current monitoring Secret from its SealedSecret and check the CA.
+   Pre-cutover ReplicaSets reference a revoked credential. Do not roll
+   back to those revisions.
+
+## December 31 baseline
+
+PRs 128 and 129 deployed the dedicated monitoring identity and Fleet1 CA.
+Prometheus recorded 15 healthy scrapes, zero endpoint errors and 15 API
+collections in 15 minutes. The previous probes caused nine collections
+per minute. The old deployment pair was rotated in private inventory.
+The retired pair returned 401 and the two distinct active pairs returned
+200 for service search. Deployment reads also passed through Ansible.
+
+The two dynamic WAN gateways use their own next hops with monitor host
+routes and state killing disabled. Both answered with zero loss during
+verification. The IPv6 target is link-local. No global IPv6 address or
+default IPv6 route was present. These checks cover the first hop only.
+Prometheus returned two series each for RTT, deviation, loss and status.
+If the gateway count changes, review the missing-data rule.
 
 ## Baseline on 2026-12-29
 
@@ -132,10 +185,14 @@ increase(opnsense_interfaces_output_errors_total{job="opnsense-exporter"}[1h])
 | OpnsenseServiceDataMissing | Exporter reachable but any of the five monitored services missing for 3 minutes | Warning |
 | OpnsenseServiceDown | pf, configd, unbound, routing or openssh reports stopped for 3 minutes | Critical |
 | OpnsenseInterfaceErrors | At least 10 errors in either direction on one interface in 10 minutes, sustained for 2 minutes | Warning |
+| OpnsenseGatewayDown | Gateway status other than online for 3 minutes | Critical |
+| OpnsenseGatewayDataMissing | Fewer than two named gateways report status for 5 minutes while scrapes succeed | Warning |
+| OpnsenseGatewayLatency | Online gateway RTT at least 50 ms for 5 minutes | Warning |
+| OpnsenseGatewayLoss | Online gateway loss at least 5% for 5 minutes | Warning |
 
 The dashboard ConfigMap follows the existing exporter Argo CD application.
 The alert manifests here are staged outside automatic sync. After approval,
-apply `api-rules.yaml` in the Vanlab cluster, confirm all four rules evaluate
+apply `api-rules.yaml` in the Vanlab cluster, confirm all eight rules evaluate
 successfully and investigate any active alerts before applying `mobile.yaml`.
 The dedicated route reuses the existing Home Assistant webhook and leaves
 other hosts' matchers intact. Confirm a labeled synthetic service alert and
