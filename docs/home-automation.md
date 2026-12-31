@@ -6,9 +6,9 @@ The `home-automation` namespace runs four integrated services managed by ArgoCD.
 
 | Service | URL | Access |
 |---------|-----|--------|
-| Home Assistant | `https://hass.fleet1.cloud` | Public via Cloudflare Tunnel |
-| Node-RED | `https://node-red.fleet1.cloud` | Public via Cloudflare Tunnel |
-| InfluxDB | `https://influxdb.fleet1.cloud` | Public via Cloudflare Tunnel |
+| Home Assistant | `https://hass.fleet1.lan` | LAN ingress |
+| Node-RED | `https://node-red.fleet1.lan` | LAN ingress |
+| InfluxDB | `https://influxdb.fleet1.lan` | LAN ingress |
 | Mosquitto | `mqtts://mqtt.fleet1.lan:30883` | LAN only |
 
 ## Architecture
@@ -39,7 +39,7 @@ configuration warnings before closing the port forward.
 | Home Assistant | Mosquitto | MQTTS (8883) | TLS and per-client password |
 | Node-RED | Mosquitto | MQTTS (8883) | TLS and per-client password |
 | Home Assistant | InfluxDB | HTTP (8086) | Bearer token (`INFLUXDB_TOKEN` env var) |
-| IoT devices | Mosquitto | MQTTS (8883) | TLS and per-client password |
+| IoT devices | Mosquitto | MQTTS (30883 on VLAN 30) | TLS and per-client password |
 
 Internal clients use `mosquitto.home-automation.svc.cluster.local:8883`. The [TCP route](../manifests/home-automation/prereqs/mosquitto-tcp-route.yaml) matches `mqtt.fleet1.lan` using SNI. Traefik passes TLS through to Mosquitto.
 
@@ -53,7 +53,7 @@ The InfluxDB token and org ID are stored in the `home-assistant-influxdb` Sealed
 # 2. Deploy the full stack
 ansible-playbook -i hosts.ini playbooks/cluster/services-deploy.yml
 
-# 3. Get InfluxDB org ID — log in at https://influxdb.fleet1.cloud,
+# 3. For an existing InfluxDB deployment, log in at https://influxdb.fleet1.lan,
 #    copy the hex UUID from the URL (/orgs/<hex-id>), set influxdb_org_id in group_vars/all.yml
 
 # 4. Seal only this stack
