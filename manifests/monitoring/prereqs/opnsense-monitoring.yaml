@@ -1,0 +1,18 @@
+apiVersion: bitnami.com/v1alpha1
+kind: SealedSecret
+metadata:
+    annotations:
+        argocd.argoproj.io/sync-wave: '1'
+    creationTimestamp: null
+    name: opnsense-monitoring-credentials
+    namespace: monitoring
+spec:
+    encryptedData:
+        api-key: AgB4TELq6/5IpoOc88l9pb4ettmhDMmNMQBqxHnrQE8atz1hb1Bdv2m4ss7RjePldg5ZwBa3W4bQ6V/ufVgFXrr0E+3e4MQyk1hVZp7exZ6RI9S9hoWy5PjeQrQMspWF9f2NDGnJ/0lXVVeI9JMi2Q055SwcAB/DzzRAHXcUp5e95StVCsqNkMJNeo9a0wlmQvMk3gfwQwRTzuRjRECiwJ3JbfnJo1ZYBDAV2uhffgL4cRo/RqD7RG8w91bShYAS2epLefY4tNd2sRlFwfKahKLOsyERsjWrBk1alG8anrR+1iTrnoYr4F5Ulj79ETlWWF9AwigSP6S8GUoRw+2sBHjUc6r0835PDdX5WXY94M0DBqVPHzFMawEHWC3Hg2lqUiEgnehS51qDFUM4qizEG+2bI16hgC3ZmB/HxUVGFDWihiqIeMbv59iUbDHsFBxWd4IzspWttzOPMgGId7HsicZANEPKvl0RcdPlF1CeEFdL806mwiUe78/G+qMTlB50kvuskn1I93nOMbb/EgvwDNMLw182CGj11tEvEFnwylMOEvFe2juEp0JEdiHem/2EoPFD/n/Pw6cPvtuTHXoLPo3ZlNj+JGOULx50+PnBdPOjL6+g0hhJqPmNHTkpLg3dquymDEoR6cuzzZGJruqrp2DXRLX08Q9qhJ0TUS6IKyvd8lu5thN1QUhLa/p1A1mUHJtxDh7bbvOWzNCYr9oskFZBPZjApsds672nBOkiQea3qwfaBp4RZdaPat8QJFl8C1ghNZMsbwK883nFrZ9n+eisVbKM1R2AfQUX5ymswmxXMg==
+        api-secret: AgATsLTosXZxKib7Jw10BzQYQQelYSsgFFAbKDALNCrsusGatU9kpouGRDT0cQ4FYbOmeIjojohPK7ZZMdvxgqT8Scnh/EcAME5xDvpo2EDh1oNnwmn7LjP1U97Jzrbg1g2dRdweLJk5b8nMOaNyAp3sL163O9D7ZNpE86HTmgIu2ZkYe0nhWsFq88GnO3t0y4DA/eCJ12mJ1FN57kPVXPt2SidutEtjU1g2zuquQJn+9rkvGO36f6MylGtdpEuYuKhyi++BeDNiMItZLOURP9lp9UFBTE5MAxcstIF3VSfS2jZTnfBjAcbZDIGKtgEnPsFH9rlWnIvcv9wE/OAx5dIIdmoCbNm48Nlz8RTRit4DBGQbiCyoncavt/xnI2A9eDeyKFVxk1l7y0Kp38G0ms8qQ6Cv2A+OzFlzIfb4X9TzQ/YKbQG77j3hDWeW7UjCqE/voJuIJeqgXRkUcd8KeRhAywglmPl8330ORQzOZRPFXNAzfyhpT3VwwiXBlUK/PxfKHynIMdNDNkg1lqGF89vS7ablj4KjatY99ScJfiGy7UxmUwPJ4UY4GbPqOL89ekcVeZzaH/nTPc6qDGKbd8MbwQCiG9fSc2Zsb7miSvBs1+PB3sXHMxJ6vSHiqH7cv6bTE7+lXjFH6dr85bwLIQSMo/8AFGRbyQ6MC9iCTpu6d0PVRLmzjODKgsZ9/Kv0RmxKsOeALBP0NnS9IUiq8nJgwz6/90XQT6Rg3vVmZFjrFLN3TzN4/4ng80CtxRMsNDvvbUcyGYUVSWZAPkiC1CY+K0Xc6h6X1CF6wYgU9r+r4A==
+    template:
+        metadata:
+            creationTimestamp: null
+            name: opnsense-monitoring-credentials
+            namespace: monitoring
+        type: Opaque
