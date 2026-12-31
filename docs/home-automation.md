@@ -36,6 +36,23 @@ manifests/home-automation/
 
 Each `*-app.yaml` is a multi-source ArgoCD Application: one source is the upstream Helm chart repo, the second is this Gitea repo providing the values file.
 
+## Home Assistant reverse proxy
+
+Home Assistant migrated HTTP settings to its persistent configuration on
+the PVC. Preserve the hidden `/config/.storage` directory during recovery.
+Adding an `http:` package after migration raises a repair warning and does
+not override the saved configuration.
+
+On a new volume, use a local connection to configure proxy trust before
+relying on Traefik. With the Vanlab context selected, run
+`kubectl -n home-automation port-forward pod/home-assistant-0 18123:8123`
+and open `http://127.0.0.1:18123`. In Home Assistant's HTTP settings,
+enable forwarded headers and restore the trusted proxy network
+`10.42.0.0/16` after verifying it still matches the cluster. Keep the
+local connection open while testing and confirming the settings. Verify
+that `https://hass.fleet1.lan` loads and that Repairs is clear of HTTP
+configuration warnings before closing the port forward.
+
 ## Integration Wiring
 
 | From | To | Protocol | Auth |

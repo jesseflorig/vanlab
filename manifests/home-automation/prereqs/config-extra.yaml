@@ -11,11 +11,6 @@ metadata:
 data:
   mqtt_trust.yaml: |
     !include_dir_merge_named /config/mqtt-trust/packages
-  http.yaml: |
-    http:
-      use_x_forwarded_for: true
-      trusted_proxies:
-        - 10.42.0.0/16
   frigate.yaml: |
     frigate:
       host: http://10.1.10.11:5000

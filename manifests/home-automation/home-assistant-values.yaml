@@ -79,8 +79,7 @@ ingress:
         - path: /
           pathType: Prefix
 
-# Home Assistant must know it is behind a reverse proxy to trust X-Forwarded-For.
-# The http: block is provided via the config-extra ConfigMap (packages/http.yaml).
+# HTTP proxy settings live on the Home Assistant PVC. See docs/home-automation.md.
 env:
   - name: TZ
     value: America/New_York
