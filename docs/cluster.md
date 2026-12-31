@@ -157,11 +157,10 @@ ansible-playbook -i hosts.ini playbooks/cluster/k3s-deploy.yml
 # 4. Deploy all services including Sealed Secrets controller (~12 min)
 ansible-playbook -i hosts.ini playbooks/cluster/services-deploy.yml
 
-# 5. Re-seal secrets and commit
+# 5. Re-seal secrets and review the affected namespaces
 ansible-playbook -i hosts.ini playbooks/utilities/seal-secrets.yml
-git add manifests/home-automation/prereqs/sealed-secrets.yaml
-git commit -m "chore: re-seal secrets after cluster rebuild"
-git push gitea main
+git status --short
+# Publish through the Gitea PR workflow in docs/gitops.md before continuing.
 
 # 6. Bootstrap GitOps (after creating a new Gitea PAT in group_vars/all.yml)
 ansible-playbook -i hosts.ini playbooks/cluster/services-deploy.yml --tags argocd-bootstrap

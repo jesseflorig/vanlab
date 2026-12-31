@@ -19,9 +19,18 @@ ssh node1            # laptop → edge (Tailscale) → node1 (SSH config handles
 
 **Re-deploying Tailscale on edge:**
 ```bash
-ansible-playbook -i hosts.ini playbooks/edge/tailscale-deploy.yml --vault-password-file=<(cat ~/.vault_pass)
+ansible-playbook -i hosts.ini playbooks/edge/tailscale-deploy.yml
 ```
-Generate a new auth key at `https://login.tailscale.com/admin/settings/keys` if re-enrolling.
+For re-enrollment store a fresh single-use key in encrypted inventory.
+Check edge's LAN address and SSH access first. Keep a local management
+path available. The older compute enrollment playbook targets multiple
+hosts and is outside the edge-only deployment.
+
+After enrollment verify `tailscale status`, the approved subnet routes
+advertised by edge and the split DNS resolver for `fleet1.lan`. From an
+off-LAN client, check a local hostname, HTTPS with the Fleet1 root trusted
+and an SSH jump to a cluster node. Test cameras and metrics separately from
+the dashboard shell. A successful page load does not verify those streams.
 
 ## Edge receive drops
 

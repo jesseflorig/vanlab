@@ -55,9 +55,33 @@ cp group_vars/example.all.yml group_vars/all.yml
 
 ## Docs
 
+The shared Vault project `Projects/Vanlab` holds requirements, design decisions,
+operational baselines and recovery notes. The repository holds implementation,
+deployment instructions and tests. See [project instructions](AGENTS.md)
+for how to plan changes. The guides below work without access to private notes.
+
+For historical designs, browse the [pre-migration tree](https://github.com/jesseflorig/vanlab/tree/cae493d5947aa37149c424aeed2a7ff88ffd4f35)
+or run `git ls-tree -d cae493d:specs` in a full clone. Use that revision for
+historical context only. Its rollout steps and checkboxes may be obsolete.
+
 - [Cluster — K3s, etcd, SSH, inventory, rebuild](docs/cluster.md)
 - [GitOps — ArgoCD, Gitea, deploy workflow, rollback](docs/gitops.md)
 - [Sealed Secrets — encryption, rotation, backup](docs/sealed-secrets.md)
 - [Home Automation — HA, Node-RED, InfluxDB, Mosquitto](docs/home-automation.md)
 - [NVR — Frigate + Hailo-8 provisioning](docs/nvr.md)
 - [Networking — remote access, OPNsense, Cloudflare tunnel](docs/networking.md)
+- [MinIO and Longhorn backup bootstrap](docs/minio.md)
+- [Identity and access checks](docs/identity.md)
+
+## Local checks
+
+Run the suite from the repository root with Ansible's Python environment
+(Jinja2 and PyYAML), Helm and promtool on PATH. Helm needs access to the
+pinned chart repository. These tests use fixtures and require no deployment
+credentials. Run relevant playbook syntax checks separately with the
+appropriate inventory.
+
+```sh
+python3 -B -m unittest discover -s tests
+git diff --check
+```

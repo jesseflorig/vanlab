@@ -1,5 +1,5 @@
 ---
-# Apply Longhorn RecurringJob group labels to critical cluster PVCs (spec 061).
+# Apply Longhorn RecurringJob group labels to critical cluster PVCs.
 #
 # This playbook is run once after ArgoCD has synced the RecurringJob CRDs.
 # It is idempotent — kubectl label --overwrite is safe to re-run at any time.
@@ -12,7 +12,7 @@
 # Tier B (3-day snapshot / 2-week backup — monitoring PVCs, reconstructible):
 #   Prometheus, Alertmanager, Grafana
 #
-# ✅ spec 063 deployed — `data-authentik-postgresql-0` added
+# Authentik PostgreSQL PVC — `data-authentik-postgresql-0` added
 
 - name: Apply Longhorn RecurringJob group labels to critical PVCs
   hosts: servers[0]

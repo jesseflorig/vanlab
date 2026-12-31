@@ -1,4 +1,4 @@
-# Longhorn RecurringJob definitions — two-tier backup policy (spec 061 clarifications).
+# Longhorn RecurringJob definitions — two-tier backup policy.
 #
 # Tier A (data PVCs — source of truth): 7-day snapshot retention, 4-week backup retention.
 #   Applies to: Gitea, Loki, Home Automation stack, Frigate clips.

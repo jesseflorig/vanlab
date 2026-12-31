@@ -1,7 +1,7 @@
 ---
 # Authentik Helm values — goauthentik/authentik chart v2026.5.0
 #
-# Key decisions (see specs/063-authentik-idp/research.md for full rationale):
+# Key decisions and recovery checks are in docs/identity.md.
 #   - authentik.existingSecret.secretName: secrets are injected via envFrom (not inline values)
 #   - postgresql.auth.existingSecret: same SealedSecret serves both consumers
 #   - No Redis/Valkey: Authentik 2026.5.x uses django-postgres-cache (PostgreSQL-backed)

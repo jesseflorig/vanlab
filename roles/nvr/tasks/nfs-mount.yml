@@ -9,16 +9,14 @@
     fail_msg: >-
       nvr_longhorn_nfs_ip is not set. ArgoCD must sync manifests/frigate/ and the
       Longhorn share-manager pod must be Running before Phase B can execute.
-      See specs/041-nvr-frigate-hailo/quickstart.md Step 4.
+      See "Discover the clips export" in docs/nvr.md.
 
 - name: Assert Longhorn NFS path is configured
   ansible.builtin.assert:
     that: nvr_longhorn_nfs_path | length > 0
     fail_msg: >-
-      nvr_longhorn_nfs_path is not set. Obtain the NFS export path with:
-        kubectl get pv $(kubectl get pvc frigate-clips -n frigate \
-          -o jsonpath='{.spec.volumeName}') -o jsonpath='{.spec.nfs.path}'
-      See specs/041-nvr-frigate-hailo/quickstart.md Step 4.
+      nvr_longhorn_nfs_path is not set. Check the Longhorn share endpoint.
+      See "Discover the clips export" in docs/nvr.md.
 
 - name: Install NFS client packages
   ansible.builtin.apt:

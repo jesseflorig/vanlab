@@ -32,11 +32,10 @@ SealedSecrets are namespace-scoped — a secret sealed for `home-automation` on 
    ```bash
    ansible-playbook -i hosts.ini playbooks/utilities/seal-secrets.yml
    ```
-3. Commit and push:
+3. Commit on the feature branch and follow the [GitOps workflow](gitops.md#development-workflow).
    ```bash
    git add manifests/home-automation/prereqs/sealed-secrets.yaml
    git commit -m "chore: rotate <secret-name>"
-   git push gitea main
    ```
 4. ArgoCD applies the new SealedSecret within 3 minutes. The controller decrypts it and updates the underlying Kubernetes Secret automatically.
 
@@ -47,10 +46,10 @@ The controller generates a new key pair on rebuild — all existing SealedSecret
 ```bash
 # After services-deploy.yml completes (controller is running):
 ansible-playbook -i hosts.ini playbooks/utilities/seal-secrets.yml
-git add manifests/home-automation/prereqs/sealed-secrets.yaml
-git commit -m "chore: re-seal secrets after cluster rebuild"
-git push gitea main
+git status --short
 ```
+
+Review all affected namespaces, then publish the encrypted resources via the same PR workflow.
 
 ## Backing Up the Controller Key
 

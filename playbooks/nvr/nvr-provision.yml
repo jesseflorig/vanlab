@@ -20,7 +20,7 @@
 #   nvr_frigate_admin_password, nvr_longhorn_nfs_ip, nvr_longhorn_nfs_path
 # MQTT cert material is read from the cluster automatically (no manual PEM paste needed)
 #
-# See specs/041-nvr-frigate-hailo/quickstart.md for full runbook.
+# See docs/nvr.md for prerequisites and endpoint discovery.
 
 - name: Provision NVR host
   hosts: nvr
