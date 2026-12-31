@@ -53,3 +53,45 @@ tests:
           - exp_labels: {job: opnsense-exporter, device: lagg0, namespace: monitoring, severity: warning}
             exp_annotations: {summary: 'OPNsense interface lagg0 has elevated input or output errors.'}
       - {eval_time: 16m, alertname: OpnsenseInterfaceErrors, exp_alerts: []}
+  - interval: 1m
+    input_series:
+      - series: 'up{job="opnsense-exporter",instance="api"}'
+        values: '1+0x12'
+      - series: 'opnsense_gateways_status{job="opnsense-exporter",instance="api",name="wan4"}'
+        values: '1+0x12'
+      - series: 'opnsense_gateways_status{job="opnsense-exporter",instance="api",name="wan6"}'
+        values: '0+0x3 1 stale _ _ _ _ _ 1'
+      - series: 'opnsense_gateways_rtt_milliseconds{job="opnsense-exporter",instance="api",name="wan4"}'
+        values: '49 50+0x5 3'
+      - series: 'opnsense_gateways_loss_percentage{job="opnsense-exporter",instance="api",name="wan4"}'
+        values: '4 5+0x5 0'
+      - series: 'opnsense_gateways_loss_percentage{job="opnsense-exporter",instance="api",name="wan6"}'
+        values: '100+0x10'
+    alert_rule_test:
+      - {eval_time: 2m, alertname: OpnsenseGatewayDown, exp_alerts: []}
+      - eval_time: 3m
+        alertname: OpnsenseGatewayDown
+        exp_alerts:
+          - exp_labels: {job: opnsense-exporter, instance: api, name: wan6, namespace: monitoring, severity: critical}
+            exp_annotations: {summary: 'OPNsense gateway wan6 has not reported online for three minutes.'}
+      - {eval_time: 4m, alertname: OpnsenseGatewayDown, exp_alerts: []}
+      - {eval_time: 5m, alertname: OpnsenseGatewayLatency, exp_alerts: []}
+      - {eval_time: 5m, alertname: OpnsenseGatewayLoss, exp_alerts: []}
+      - eval_time: 6m
+        alertname: OpnsenseGatewayLatency
+        exp_alerts:
+          - exp_labels: {job: opnsense-exporter, instance: api, name: wan4, namespace: monitoring, severity: warning}
+            exp_annotations: {summary: 'OPNsense gateway wan4 first-hop latency is at least 50 ms.'}
+      - eval_time: 6m
+        alertname: OpnsenseGatewayLoss
+        exp_alerts:
+          - exp_labels: {job: opnsense-exporter, instance: api, name: wan4, namespace: monitoring, severity: warning}
+            exp_annotations: {summary: 'OPNsense gateway wan4 first-hop loss is at least 5%.'}
+      - {eval_time: 7m, alertname: OpnsenseGatewayLoss, exp_alerts: []}
+      - {eval_time: 7m, alertname: OpnsenseGatewayLatency, exp_alerts: []}
+      - eval_time: 10m
+        alertname: OpnsenseGatewayDataMissing
+        exp_alerts:
+          - exp_labels: {job: opnsense-exporter, instance: api, namespace: monitoring, severity: warning}
+            exp_annotations: {summary: 'OPNsense is missing WAN gateway data. Check both monitors and API access.'}
+      - {eval_time: 11m, alertname: OpnsenseGatewayDataMissing, exp_alerts: []}

@@ -41,3 +41,35 @@ spec:
           labels: {namespace: monitoring, severity: warning}
           annotations:
             summary: 'OPNsense interface {{ $labels.device }} has elevated input or output errors.'
+        - alert: OpnsenseGatewayDataMissing
+          expr: |
+            (up{job="opnsense-exporter"} == 1) unless on(instance)
+            (count by(instance) (max by(instance, name) (opnsense_gateways_status{job="opnsense-exporter"})) >= 2)
+          for: 5m
+          labels: {namespace: monitoring, severity: warning}
+          annotations:
+            summary: 'OPNsense is missing WAN gateway data. Check both monitors and API access.'
+        - alert: OpnsenseGatewayDown
+          expr: |
+            (opnsense_gateways_status{job="opnsense-exporter"} != 1)
+            and on(instance) (up{job="opnsense-exporter"} == 1)
+          for: 3m
+          labels: {namespace: monitoring, severity: critical}
+          annotations:
+            summary: 'OPNsense gateway {{ $labels.name }} has not reported online for three minutes.'
+        - alert: OpnsenseGatewayLatency
+          expr: |
+            (opnsense_gateways_rtt_milliseconds{job="opnsense-exporter"} >= 50)
+            and on(instance, name) (opnsense_gateways_status{job="opnsense-exporter"} == 1)
+          for: 5m
+          labels: {namespace: monitoring, severity: warning}
+          annotations:
+            summary: 'OPNsense gateway {{ $labels.name }} first-hop latency is at least 50 ms.'
+        - alert: OpnsenseGatewayLoss
+          expr: |
+            (opnsense_gateways_loss_percentage{job="opnsense-exporter"} >= 5)
+            and on(instance, name) (opnsense_gateways_status{job="opnsense-exporter"} == 1)
+          for: 5m
+          labels: {namespace: monitoring, severity: warning}
+          annotations:
+            summary: 'OPNsense gateway {{ $labels.name }} first-hop loss is at least 5%.'
