@@ -3,12 +3,86 @@
 The existing [OPNsense dashboard](https://grafana.fleet1.lan/d/cdmf5fk3ip4aob/opnsense-exporter)
 uses the REST exporter in the monitoring namespace. Prometheus scrapes the
 exporter once per minute. A successful scrape confirms the exporter answered.
-The aggregate `opnsense_up` signal can be zero when an individual API request
-fails. Check the affected endpoints before concluding that the router is down.
+In [exporter 0.0.14](https://github.com/AthennaMind/opnsense-exporter/blob/v0.0.14/internal/collector/collector.go#L195-L254),
+`opnsense_up` comes from the system health request. It can be zero even
+when other collectors work. The counter below covers individual collectors
+and excludes the initial system health request. Check both signals.
 
 ```promql
 increase(opnsense_exporter_endpoint_errors_total{job="opnsense-exporter"}[15m]) > 0
 ```
+
+## Proposed monitoring identity and TLS cutover (100)
+
+**Local plan only.** Both manifests directories are watched by Argo CD.
+Stage the prerequisites first in a separate approved change. Keep the
+current credential available for rollback until the replacement is verified.
+Do not publish the Deployment before the new Secret and CA are ready.
+
+On December 30 the live exporter used the deployment credential and skipped
+TLS verification. The API returned 200 for service search and 403 for the
+four calls below. Each denial appeared 45 times in five minutes because
+both Kubernetes probes also scraped metrics. The proposed probes use the
+exporter's landing page. Prometheus still checks /metrics every minute.
+
+| API path | Proposed treatment |
+| --- | --- |
+| `core/system/status` | Require System Status for the health signal. Review the bundled dismiss action. |
+| `routing/settings/searchGateway` | Require System Gateways for the four dashboard panels. Also verify `routes/gateway/status`, which returned 403 separately. |
+| `ipsec/sessions/search_phase1` | Disable IPsec collection. No grant. |
+| `openvpn/service/search_sessions` | Disable OpenVPN collection. No grant. |
+
+### Account and permission checks
+
+1. With approval, create a dedicated local API user with no administrator
+   group or shell access. Review effective inherited privileges. Start with
+   System Deny config write. Use the [26.1.11 ACL definitions](https://github.com/opnsense/core/blob/26.1.11/src/opnsense/mvc/app/models/OPNsense/Core/ACL/ACL.xml)
+   and verify the installed version before assigning privileges.
+2. Preserve the existing dashboard and alert inputs. Check Status Services,
+   Diagnostics Netstat, ARP Table, Firewall statistics and Reporting Traffic
+   against the [pinned collector list](https://github.com/AthennaMind/opnsense-exporter/tree/v0.0.14).
+   Add only reviewed privileges needed by enabled collectors. Check service
+   controls and settings actions separately. Denying config writes alone
+   does not establish that operational actions are blocked.
+3. System Gateways covers the entire routing settings API. Verify effective
+   restrictions on an isolated firewall before granting it. If the scope is
+   too broad, defer gateway metrics and record the limitation. Never test
+   destructive calls on the live router. Keep plugin configuration, firewall
+   administration and firmware installation out of the monitoring role.
+   The separate 403 on `nodeexporter/general/get` concerns provisioning only.
+4. Generate a new API pair for the dedicated user. Store it encrypted in
+   the private inventory as `opnsense_monitoring_api_key` and
+   `opnsense_monitoring_api_secret`. Do not reuse another key or share a
+   user with deployment automation. Verify the read calls with TLS enabled
+   before staging anything. Never log response data or credentials.
+
+### Staging and acceptance
+
+1. Prepare a monitoring ConfigMap named `opnsense-api-ca` with only the
+   independently verified public Fleet1 LAN root under `ca.crt`. Validate
+   the chain and hostname against `opnsense.fleet1.lan` at 10.1.1.1.
+   The certificate covers the hostname, not the IP address. Refresh the
+   CA and roll the exporter when the trust root changes.
+2. Run `ansible-playbook -i hosts.ini playbooks/utilities/seal-secrets.yml --tags opnsense-exporter`
+   only after approval. Review the generated `opnsense-monitoring.yaml`
+   and public CA ConfigMap in `manifests/monitoring/prereqs/`. Publish just
+   the prerequisites first. Verify the controller synced the SealedSecret
+   and created `opnsense-monitoring-credentials` with both expected keys.
+3. Test the pinned exporter with the new identity in isolation, outside
+   the production Service selector. Require verified TLS and reject a
+   wrong CA. Compare services, interfaces, ARP and gateway data with
+   baseline. Check approved endpoints, all remaining 403s and the health
+   response. A successful landing page alone cannot prove API access.
+4. After review, publish the exporter and dashboard changes. Verify both
+   monitoring apps sync, the four alerts evaluate, all five monitored
+   services report and the host exporter remains healthy. Check two
+   scrapes and 15 minutes of endpoint errors. Confirm no VPN requests
+   and approximately one API collection per minute without manual probes.
+5. On regression, revert the Deployment through GitOps. If a return to
+   unverified TLS is unacceptable, pause the cutover and keep independent
+   host monitoring. After acceptance, plan a separately approved rotation
+   of the shared deployment credential and removal of the old sealed copy
+   after inventorying its consumers.
 
 ## Baseline on 2026-12-29
 
