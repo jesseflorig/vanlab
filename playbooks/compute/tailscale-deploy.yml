@@ -11,7 +11,7 @@
 #           → https://login.tailscale.com/admin/dns
 #           → Add nameserver: Custom → 10.1.1.1 → Restrict to domain: fleet1.lan
 #
-# See full runbook: specs/059-tailscale-remote-access/quickstart.md
+# Historical topology only. For current edge-only access see docs/networking.md.
 
 - name: Deploy Tailscale to all managed nodes
   hosts: cluster,compute,nvr

@@ -35,6 +35,6 @@ nvr_mqtt_password: "passwordpassword"
 nvr_mqtt_topic_prefix: "frigate"
 nvr_mqtt_client_id: "frigate-nvr"
 
-# Monitoring (spec 068)
+# Monitoring
 # Set only after provisioning a trusted push-only HTTPS endpoint.
 nvr_loki_push_url: ""

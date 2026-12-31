@@ -37,7 +37,7 @@ spec:
         - name: influxdb-influxdb2
           port: 8086
 ---
-# Traefik IngressRoute: node-red.fleet1.lan — Authentik forward-auth (spec 065).
+# Traefik IngressRoute: node-red.fleet1.lan — Authentik forward-auth.
 # Replaced broken cross-namespace device-mtls TLSOption (Traefik v3 silently drops
 # routes with cross-namespace TLSOption) with wildcard TLS + Authentik forward-auth.
 apiVersion: traefik.io/v1alpha1

@@ -2,44 +2,52 @@
 
 Dedicated NVR host at `10.1.10.11` running Frigate with Hailo-8 PCIe object detection. Event clips are stored on a Longhorn RWX volume (50Gi, NFS-mounted). Detection events are published to the MQTT broker for Home Assistant consumption.
 
-See `specs/041-nvr-frigate-hailo/quickstart.md` for the full operator runbook.
-
 ## Integration Wiring
 
 | From | To | Protocol | Auth |
 |------|----|----------|------|
-| Frigate | Mosquitto | MQTTS (30883) | Password auth + mTLS transport (`frigate-nvr` user) |
+| Frigate | Mosquitto | MQTTS (30883) | TLS and per-client password |
 | Traefik | Frigate | HTTP (5000) | n/a — Traefik terminates TLS externally |
 | Home Assistant | Frigate | HTTPS (frigate.fleet1.lan) | Frigate integration |
 
 ## First-time Provisioning (Two-Phase)
 
-**Phase A** — provision host, install Hailo driver, render Frigate config:
+Before installation verify SSH and sudo access, Hailo-8 PCIe presence and the matching vendor packages described in [hailo.yml](../roles/nvr/tasks/hailo.yml). Populate the private NVR and camera variables. Check Longhorn and Argo CD health.
+
+**Phase A** installs host software and the Hailo driver.
 
 ```bash
 ansible-playbook -i hosts.ini playbooks/nvr/nvr-provision.yml \
-  --tags host-setup,hailo,frigate-config
+  --tags host-setup,hailo
 ```
 
-Then push the branch, merge via PR, and wait for ArgoCD to sync `manifests/frigate/`. Once the Longhorn share-manager pod is Running, obtain the NFS endpoint:
+## Discover the clips export
 
-```bash
-kubectl get svc -n longhorn-system -l longhorn.io/pvc-name=frigate-clips \
-  -o jsonpath='{.items[0].spec.clusterIP}'
+Publish the [Frigate manifests](../manifests/frigate/) through [GitOps](gitops.md). Wait for Argo CD sync, certificate readiness and a bound PVC. Check the share manager and its actual endpoint.
+
+```sh
+kubectl -n frigate get certificate frigate-mqtt-client
+kubectl -n frigate get pvc frigate-clips
+kubectl -n longhorn-system get pods -l longhorn.io/component=share-manager
+pv=$(kubectl -n frigate get pvc frigate-clips -o jsonpath='{.spec.volumeName}')
+kubectl -n longhorn-system get volumes.longhorn.io "$pv" -o jsonpath='{.status.shareEndpoint}'
+kubectl -n longhorn-system get svc "share-manager-$pv"
 ```
 
-Set `nvr_longhorn_nfs_ip` and `nvr_longhorn_nfs_path` in `group_vars/all.yml`.
+Match the NFS export to the share-manager Service. Set `nvr_longhorn_nfs_ip` and `nvr_longhorn_nfs_path` in private inventory. Stop if the endpoint is empty or unreachable from the NVR. The Frigate configuration task retrieves client certificate material from the cluster.
 
-**Phase B** — configure NFS mount and start Frigate:
+## Phase B
+
+Render Frigate configuration, mount the share and start the service.
 
 ```bash
 ansible-playbook -i hosts.ini playbooks/nvr/nvr-provision.yml \
-  --tags nfs-mount,frigate-service
+  --tags frigate-config,nfs-mount,frigate-service
 ```
 
 ## Re-provisioning
 
-Safe to run without tags at any time:
+After both phases, verify `mountpoint /mnt/frigate-clips` on the NVR, check the Hailo detector and live camera feeds, and confirm an event reaches Home Assistant. For a full approved rerun with the prerequisites in place use
 
 ```bash
 ansible-playbook -i hosts.ini playbooks/nvr/nvr-provision.yml

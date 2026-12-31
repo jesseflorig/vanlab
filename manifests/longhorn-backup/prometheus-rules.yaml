@@ -1,4 +1,4 @@
-# Prometheus alerting rules for Longhorn backup health (spec 061 US3).
+# Prometheus alerting rules for Longhorn backup health.
 # The kube-prometheus-stack defaults do not include backup job failure alerts;
 # these rules fill that gap.
 #

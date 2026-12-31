@@ -2,7 +2,7 @@
 # Traefik IngressRoute: authentik.fleet1.lan — Authentik SSO identity provider.
 # Standard TLS via TLSStore (SNI-selected wildcard cert) — NO device-mTLS.
 # Authentik IS the identity provider; placing it behind its own auth middleware
-# creates a circular dependency (same reasoning as Vaultwarden, spec 066).
+# creates a circular dependency (same reasoning as Vaultwarden).
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:

@@ -1,5 +1,5 @@
 ---
-# Shared Authentik forward-auth Middleware for Tier 1b apps (spec 065).
+# Shared Authentik forward-auth Middleware for Tier 1b apps.
 # Referenced cross-namespace from IngressRoutes in monitoring and home-automation.
 # forwardAuth URL must use in-cluster service (hairpin NAT — pods cannot reach
 # node IPs on port 443 from inside the cluster).

@@ -19,7 +19,7 @@ spec:
         - name: kube-prometheus-stack-grafana
           port: 80
 ---
-# Traefik IngressRoute: prometheus.fleet1.lan (spec 065)
+# Traefik IngressRoute: prometheus.fleet1.lan
 # Split rules: scrape/API paths (priority 20, no auth) bypass forward-auth so
 # Prometheus can still scrape itself. Browser paths (priority 10) require login.
 apiVersion: traefik.io/v1alpha1
@@ -48,7 +48,7 @@ spec:
         - name: kube-prometheus-stack-prometheus
           port: 9090
 ---
-# Traefik IngressRoute: alertmanager.fleet1.lan (spec 065)
+# Traefik IngressRoute: alertmanager.fleet1.lan
 # Split rules: scrape/API paths (priority 20, no auth) bypass forward-auth so
 # Prometheus can scrape Alertmanager. Browser paths (priority 10) require login.
 apiVersion: traefik.io/v1alpha1
@@ -77,7 +77,7 @@ spec:
         - name: kube-prometheus-stack-alertmanager
           port: 9093
 ---
-# Traefik IngressRoute: loki.fleet1.lan (spec 065)
+# Traefik IngressRoute: loki.fleet1.lan
 # No scrape exemption needed — Grafana uses in-cluster URL directly.
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
