@@ -6,18 +6,12 @@ shutdown:
 shutdown-dry-run:
 	ansible-playbook -i hosts.ini playbooks/utilities/rack-shutdown.yml --check
 
-feature-push:
-	@branch=$$(git symbolic-ref --short HEAD) && test "$$branch" != main && git push -u gitea "HEAD:refs/heads/$$branch"
-
-pr: feature-push
-	python3 scripts/gitea_pr.py create
-
-merge:
-	python3 scripts/gitea_pr.py merge
-	$(MAKE) sync
-
-sync:
-	bash scripts/mirror-main.sh sync
-
-mirror-check:
-	bash scripts/mirror-main.sh check
+# Shared push, merge and sync commands.
+MIRROR = public
+REPO_TOOLS ?= ../repo-tools
+ifeq ($(wildcard $(REPO_TOOLS)/workflow.mk),)
+feature-push pr merge sync mirror-check:
+	@echo "Clone gitadmin/repo-tools from Gitea beside this repository, or set REPO_TOOLS" >&2; exit 1
+else
+include $(REPO_TOOLS)/workflow.mk
+endif

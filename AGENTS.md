@@ -21,7 +21,7 @@
 
 ## Git Workflow
 
-Gitea is authoritative. GitHub is a public copy of main. Treat everything merged to main, including the full commit history, as public.
+Gitea is authoritative. GitHub is a public copy of main. Treat everything merged to main, including the full commit history, as public. The `make` commands below come from the private `repo-tools` repository on Gitea. Clone it beside this one.
 
 1. With a clean worktree, run `make sync` when publication is authorized. It switches to main, fast-forwards from Gitea and publishes that commit to GitHub. Use `make mirror-check` for a read-only comparison. Create a feature branch named `NNN-short-description` from current main.
 2. Commit only on the feature branch. Review every outgoing commit for secrets and private data.
