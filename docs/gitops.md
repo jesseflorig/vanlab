@@ -34,7 +34,7 @@ Rule of thumb: if the cluster can't function or recover without it, it's infrast
 
 Gitea is authoritative. GitHub is a public copy of main. Review all outgoing commits for sensitive material before merging. Use a branch named `NNN-short-description` from current main.
 
-1. Configure the local `gitea` SSH remote and an HTTPS Git credential helper for gitea.fleet1.lan. The PR commands use Python 3 and curl with trusted TLS.
+1. Configure the local `gitea` SSH remote and an HTTPS Git credential helper for gitea.fleet1.lan. The PR commands use Python 3 and curl with trusted TLS. Clone the shared scripts beside this repository with `git clone -o gitea ssh://git@gitea.fleet1.lan:30022/gitadmin/repo-tools.git`. Change the push, merge and sync commands there.
 2. Run `make pr` to push the current branch and open a Gitea PR. Review and approve it on Gitea.
 3. Run `make merge` on the reviewed branch to merge on Gitea and run `make sync`. After a web merge, run `make sync` yourself from a clean checkout. Plain Git pulls have no publication side effects.
 4. Run `make mirror-check` for a read-only comparison of local main and both live main commits. A mismatch or network failure returns a nonzero status.
