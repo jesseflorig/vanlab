@@ -3,7 +3,7 @@
 #   agents → servers → edge host → OPNsense
 #
 # Usage:
-#   make shutdown              # full rack shutdown
+#   make shutdown              # full rack shutdown, after you type the word shutdown
 #   make shutdown-dry-run      # dry-run preview (--check)
 #
 #   ansible-playbook -i hosts.ini playbooks/utilities/rack-shutdown.yml
@@ -15,6 +15,7 @@
 #   - OPNsense in [network] inventory group with ansible_ssh_private_key_file set
 #
 # Notes:
+#   - Do not use --limit. It skips the pre-flight checks and the confirmation.
 #   - The OPNsense step is the last action; network connectivity drops immediately after.
 #   - To shut down a single node for maintenance, use drain-shutdown.yml instead.
 
@@ -69,14 +70,21 @@
       when: longhorn_degraded.stdout | length > 0
       check_mode: false
 
-    - name: Pause before proceeding if warnings were emitted
+    # Any answer other than the exact word stops here, including no terminal to answer from.
+    - name: Ask for confirmation
       ansible.builtin.pause:
-        seconds: 5
-        prompt: "Pre-flight warnings detected above — press Ctrl+C then A to abort, or wait 5 seconds to continue"
-      when: >
-        (longhorn_degraded.stdout | length > 0) or
-        (reachability.results | selectattr('failed', 'defined') | selectattr('failed') | list | length > 0)
-      check_mode: false
+        prompt: >-
+          This shuts down every node, the edge host and OPNsense, and ends network access.
+          Review any warnings above. Type shutdown to continue, or anything else to stop
+      register: confirmation
+      when: not ansible_check_mode
+
+    - name: Stop unless confirmed
+      ansible.builtin.assert:
+        that: confirmation.user_input | default('') | trim == 'shutdown'
+        fail_msg: "Not confirmed. Nothing was shut down."
+        quiet: true
+      when: not ansible_check_mode
 
 # ---------------------------------------------------------------------------
 # Play 2: Drain and shut down agent nodes

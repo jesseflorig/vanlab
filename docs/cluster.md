@@ -132,7 +132,7 @@ playbooks/
     ├── disk-health.yml           — enumerate NVMe drives per node
     ├── drain-shutdown.yml        — drain a node and shut it down
     ├── gen-mosquitto-passwd.yml  — generate mosquitto_passwd hash
-    ├── rack-shutdown.yml         — graceful full-rack shutdown sequence
+    ├── rack-shutdown.yml         — graceful full-rack shutdown sequence, after typed confirmation
     ├── read-k3s-token.yml        — read K3s join token from server node
     ├── seal-secrets.yml          — (re)generate sealed-secrets.yaml
     └── test-join-cmd.yml         — print K3s agent join command
