@@ -8,6 +8,12 @@ import sys
 
 SERVICES = ("homeassistant", "nodered", "frigate-nvr")
 PILOT = "feather-test"
+FRIGATE_CONTROLS = (
+    "enabled", "recordings", "snapshots", "detect", "audio", "motion",
+    "improve_contrast", "ptz_autotracker", "motion_threshold", "motion_contour_area",
+    "birdseye", "birdseye_mode", "review_alerts", "review_detections",
+    "object_descriptions", "review_descriptions",
+)
 
 
 def render(policies):
@@ -19,6 +25,13 @@ def render(policies):
 def render_devices(policies):
     lines = []
     for service in SERVICES:
+        if service == "frigate-nvr":
+            # Frigate subscribes to frigate/#. Mosquitto filters delivery per topic.
+            lines.extend(["user frigate-nvr", "topic write frigate/#",
+                          "topic read frigate/onConnect", "topic read frigate/restart",
+                          "topic read frigate/notifications/set", "topic read frigate/+/ptz",
+                          *(f"topic read frigate/+/{key}/set" for key in FRIGATE_CONTROLS), ""])
+            continue
         lines.extend([f"user {service}", "topic readwrite #", "topic read $SYS/#", ""])
     seen = set(SERVICES)
     topics = set()
@@ -46,7 +59,7 @@ def rgb_topics(policy):
         if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+", topic):
             raise ValueError("Expected literal MQTT topics")
     root, module, verb = command.rsplit("/", 2)
-    if (verb != "set" or root.split("/")[0] == "homeassistant"
+    if (verb != "set" or root.split("/")[0] in {"homeassistant", "frigate"}
             or availability != f"{root}/availability" or state != f"{root}/{module}/state"
             or not re.fullmatch(r"homeassistant/light/[^/]+/" + re.escape(module) + "/config", discovery)):
         raise ValueError("Inconsistent RGB profile")
