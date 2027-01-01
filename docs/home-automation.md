@@ -208,6 +208,35 @@ five-minute LogQL count after deployment is
 `sum(count_over_time({namespace="home-automation",container="mosquitto"} |~ "^mqtt_publish_denied$" [5m]))`.
 Check monitor health separately before interpreting an empty result.
 
+### Independent MQTT observation experiment
+
+Run the synthetic comparison only inside the disposable container. It
+enables debug logging for ground truth and reloads a fixture ACL.
+
+```sh
+docker run --rm --network none --user 1883:1883 \
+  -v "$PWD/tests/mqtt_independent_observer.sh:/test.sh:ro" \
+  --entrypoint sh eclipse-mosquitto:2.0.22 -c 'timeout 22 sh /test.sh'
+```
+
+The test compares an allowed publish and three denials against a separate
+subscriber, topic logs, the dropped-message counter and publisher responses.
+It suspends and kills the subscriber, then deliberately grants the blocked
+topic to confirm the MQTT 5 publisher can detect policy drift.
+
+The [2.0.22 publish handler](https://github.com/eclipse-mosquitto/mosquitto/blob/v2.0.22/src/handle_publish.c#L224-L239)
+logs ACL denials at debug level. The [topic logger](https://github.com/eclipse-mosquitto/mosquitto/blob/v2.0.22/src/logging.c#L323)
+excludes debug messages. Do not infer successful authorization from an
+empty subscriber log or a steady dropped-message counter.
+
+A periodic MQTT 5 QoS 1 check can verify its own permissions. Require a
+successful acknowledgement and matching delivery for an allowed message,
+and reason code 135 for a forbidden write. An acknowledgement of 16 means
+the broker accepted a message with no matching subscribers. Treat that as
+a failure for a forbidden write. Connection errors and timeouts never
+count as a successful denial. No production probe account exists for this
+experiment. Keep synthetic commands away from device and discovery paths.
+
 ## Feather topic policy
 
 The broker loads a required ACL from the separate `mosquitto-acl` Secret.
