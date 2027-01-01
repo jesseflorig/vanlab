@@ -28,4 +28,4 @@ Gitea is authoritative. GitHub is a public copy of main. Treat everything merged
 3. With explicit approval, use `make pr` to push the branch to Gitea and open its PR.
 4. With explicit merge and publication approval, run `make merge` on the reviewed branch. It merges on Gitea and runs `make sync`.
 5. If publication fails after merge, retry `make sync` as described in docs/gitops.md. Never bypass hooks, force push, or publish feature branches to GitHub.
-6. Delete merged local branches with `git branch -d`. Stop if safe deletion fails. Ask before deleting remote branches.
+6. After verifying a merge, delete its branch locally with `git branch -d` and on Gitea. No separate approval is needed. Stop if safe deletion fails or the branch has newer commits. Never delete `main`.
