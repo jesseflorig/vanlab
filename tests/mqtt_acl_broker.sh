@@ -66,9 +66,29 @@ for asset in light peer; do
     check "$user" "$base/rgb/set" command
     deny_read "$other" "$base/rgb/#"
 done
-for service in homeassistant nodered frigate-nvr; do
+for service in homeassistant nodered; do
     publish "$service" test/service/roundtrip "$service"
     check "$service" test/service/roundtrip "$service"
+done
+for path in available events reviews stats cam/recordings/state cam/person/snapshot; do
+    publish frigate-nvr "frigate/$path" telemetry
+    check homeassistant "frigate/$path" telemetry
+done
+deny_read frigate-nvr 'frigate/#'
+publish homeassistant frigate/cam/recordings/set ON
+check frigate-nvr 'frigate/#' ON
+for path in onConnect restart notifications/set cam/ptz cam/detect/set; do
+    publish homeassistant "frigate/$path" command
+    check frigate-nvr "frigate/$path" command
+done
+publish frigate-nvr test/light/rgb/set forbidden
+check "$device" test/light/rgb/set command
+deny_read frigate-nvr test/light/rgb/set
+for path in homeassistant/light/example/rgb/config frigate-other/events; do
+    publish homeassistant "$path" protected
+    publish frigate-nvr "$path" forbidden
+    check homeassistant "$path" protected
+    deny_read frigate-nvr "$path"
 done
 deny_read "$device" test/service/roundtrip
 mosquitto_sub -h 127.0.0.1 -p 18883 -u "$device" -P fixture -t test/light/rgb/set \

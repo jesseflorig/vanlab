@@ -129,8 +129,14 @@ The pilot can receive its RGB command and publish its own availability
 (including Last Will), state and Home Assistant discovery record. Topic
 ACLs control delivery and publication. They do not require the retain flag,
 validate discovery payloads or bind a login to a particular client ID.
-The three existing service accounts retain broad application-topic access
-and read access to broker statistics. Other accounts receive no grants.
+Home Assistant and Node-RED retain broad application access and broker
+statistics. Frigate writes within `frigate/#`, including availability,
+events, snapshots and state. This also permits writes to its own command
+topics. Its wildcard subscription receives only the camera controls, PTZ,
+notifications, restart and onConnect paths in `scripts/mqtt_acl.py`.
+Reserve the entire Frigate prefix for the NVR. Review the installed
+Frigate MQTT callbacks before changing the prefix or upgrading Frigate.
+Other accounts receive no grants.
 
 Use a trusted sibling `fleet1-iot` checkout. Review its inventory generator
 and deployed device record before running it. The standalone ACL sealer

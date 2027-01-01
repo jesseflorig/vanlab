@@ -23,9 +23,16 @@ class TopicAclTest(unittest.TestCase):
     def test_exact_direction_and_service_compatibility(self):
         sections = render(PROFILE).strip().split("\n\n")
         self.assertEqual(len(sections), 4)
-        for service, section in zip(("homeassistant", "nodered", "frigate-nvr"), sections):
+        for service, section in zip(("homeassistant", "nodered"), sections):
             self.assertEqual(section.splitlines(), [
                 "user " + service, "topic readwrite #", "topic read $SYS/#"])
+        controls = ("enabled recordings snapshots detect audio motion improve_contrast "
+                    "ptz_autotracker motion_threshold motion_contour_area birdseye birdseye_mode "
+                    "review_alerts review_detections object_descriptions review_descriptions").split()
+        self.assertEqual(sections[2].splitlines(), [
+            "user frigate-nvr", "topic write frigate/#", "topic read frigate/onConnect",
+            "topic read frigate/restart", "topic read frigate/notifications/set",
+            "topic read frigate/+/ptz", *(f"topic read frigate/+/{key}/set" for key in controls)])
         self.assertEqual(sections[-1].splitlines(), [
             "user feather-test", "topic read test/light/rgb/set",
             "topic write test/light/availability", "topic write test/light/rgb/state",
@@ -33,6 +40,12 @@ class TopicAclTest(unittest.TestCase):
         self.assertNotIn("user feather-test", render({}))
 
     def test_reject_grant_expansion(self):
+        collision = deepcopy(PROFILE)
+        for field in ("read", "write_retained"):
+            collision[PILOT][field] = [t.replace("test/light/", "frigate/light/")
+                                       for t in collision[PILOT][field]]
+        with self.assertRaises(ValueError):
+            render(collision)
         for topic in ["#", "test/+/rgb/set", "test/light/rgb/set\ntopic readwrite #",
                       "test/peer/rgb/set", "test/light/rgb/state", "$SYS/test/rgb/set"]:
             with self.subTest(topic=topic), self.assertRaises(ValueError):
