@@ -73,6 +73,55 @@ For Helm workloads change the pinned chart revision in the relevant application 
 3. For VLAN 30 use the approved gateway DNS and NTP services and the broker endpoint `mqtt.fleet1.lan:30883`. Keep firewall access limited to the required destinations. Verify the [broker CA](mqtt-trust-renewal.md) and hostname, then test connection, discovery, state feedback and reconnect.
 4. Confirm an invalid password fails. A distinct password does not establish per-topic isolation. Check authorization separately before relying on it.
 
+## Onboard or retire one Feather RGB device
+
+Use the trusted sibling `fleet1-iot` checkout and review its generator,
+device YAML and inventory record. Use a unique account and credential
+reference per asset. Keep new hardware planned until hardware acceptance.
+Run from the Vanlab root with the configured Ansible Vault key. Replace
+`ASSET` with the inventory filename stem. Select one action.
+
+```sh
+ansible-playbook playbooks/utilities/mqtt-lifecycle.yml -e mqtt_asset=ASSET -e mqtt_action=onboard
+ansible-playbook playbooks/utilities/mqtt-lifecycle.yml -e mqtt_asset=ASSET -e mqtt_action=retire
+```
+
+The default plan reads the cluster Secrets and public trust bundle. It
+checks every password entry and the complete topic policy. An existing
+matching login is preserved. Resolve drift privately before proceeding.
+Finish each transition before starting another. Other planned devices
+receive no grants. A retired record cannot be onboarded.
+
+1. On a numbered feature branch with clean prerequisite manifests, repeat
+   the chosen command with `-e mqtt_stage=true` to prepare changes locally.
+   This seals and validates both values with the cluster controller. It
+   updates the encrypted private inventory entry and only the password
+   and ACL ciphertext in the two prerequisite manifests. Nothing is applied.
+2. Keep `~/.vanlab/mqtt/ASSET/` private. It contains the previous encrypted
+   inventory entry for recovery. Onboarding adds `device.vault`, an Ansible
+   Vault encrypted JSON handoff containing the asset, runtime MQTT fields
+   and public CA. An existing directory blocks overwrites. Archive it
+   securely after verification. A pending change intentionally fails the
+   baseline check until deployed or rolled back.
+3. Review the two ciphertext changes together. Never commit the handoff
+   or private inventory. Verify the generated login and negative cases on
+   an isolated broker before approved GitOps rollout. A broker restart can
+   briefly disconnect all clients. Check both mounted files, reconnects,
+   Home Assistant availability and fresh camera recordings.
+4. For onboarding, the firmware operator must verify the asset and CA
+   fingerprint and securely merge only the runtime fields into ignored
+   device settings. Follow the firmware project's USB and PoE procedure.
+   Never display decrypted settings or include them in logs. After hardware
+   checks, mark the record deployed and repeat the plan to verify no change.
+5. For retirement, power down the device first. After rollout verify its
+   session ended and its old login is denied. Clear only its three retained
+   topics with separate approval. Preserve the retired record and history.
+6. If staging is interrupted, inspect both files and the private entry
+   before retrying. Restore both prior manifest values and the matching
+   private entry from the backup. For published changes use an approved
+   Git revert and verify the broker again. Reverting retirement restores
+   access, so obtain approval before doing so.
+
 ## Feather topic policy
 
 The broker loads a required ACL from the separate `mosquitto-acl` Secret.
@@ -84,9 +133,10 @@ The three existing service accounts retain broad application-topic access
 and read access to broker statistics. Other accounts receive no grants.
 
 Use a trusted sibling `fleet1-iot` checkout. Review its inventory generator
-and deployed device record before running it. The sealer rejects additional
-deployed profiles pending policy review. A planned or retired pilot has
-no grants. Never commit rendered topics or private inventory here.
+and deployed device record before running it. The standalone ACL sealer
+is limited to the original pilot and requires a matching password inventory.
+Use the lifecycle workflow for account changes or planned device trials.
+Never commit rendered topics or private inventory here.
 
 ```sh
 ansible-playbook -i hosts.ini playbooks/utilities/seal-mqtt-acl.yml
@@ -98,6 +148,15 @@ Do not reseal the password file from an incomplete inventory. ACL updates
 do not require password regeneration.
 
 ### Isolated checks
+
+Run the generated-login and retirement scenario with Ansible's Python.
+It uses synthetic credentials and a disposable broker with no network.
+
+```sh
+set -o pipefail
+python3 -B -c 'import runpy; runpy.run_path("tests/mqtt_lifecycle_broker.py", run_name="__main__")' |
+  docker run --rm -i --network none --user 1883:1883 --entrypoint /bin/sh eclipse-mosquitto:2.0.22
+```
 
 With a local Docker daemon, run from the repository root. This uses only
 fixture topics and disposable accounts. The broker listens on loopback.
