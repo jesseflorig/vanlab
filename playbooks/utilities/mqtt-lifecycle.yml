@@ -1,0 +1,98 @@
+---
+- name: Plan one Fleet1 MQTT account transition and optionally stage encrypted changes
+  hosts: servers[0]
+  gather_facts: false
+  become: true
+  vars:
+    repo: "{{ playbook_dir }}/../.."
+    fleet_inventory: "{{ repo }}/../fleet1-iot"
+    staging: "{{ mqtt_stage | default(false) | bool }}"
+    candidate: "{{ planned.stdout | from_json }}"
+  tasks:
+    - name: Require an explicit transition
+      ansible.builtin.assert:
+        that:
+          - mqtt_action in ['onboard', 'retire']
+          - mqtt_asset is match('^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$')
+      no_log: true
+
+    - name: Read broker inputs privately
+      ansible.builtin.command:
+        argv: [kubectl, -n, home-automation, get, "{{ item }}", -o, json]
+      loop: [secret/mosquitto-passwords, secret/mosquitto-acl, configmap/mqtt-trust-public]
+      register: snapshot
+      changed_when: false
+      no_log: true
+
+    - name: Validate the complete baseline and plan the requested transition
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command:
+        chdir: "{{ repo }}"
+        argv: ["{{ ansible_playbook_python }}", -B, -m, scripts.mqtt_lifecycle]
+        stdin: "{{ inputs | to_json }}"
+      vars:
+        inputs:
+          root: "{{ fleet_inventory }}"
+          asset: "{{ mqtt_asset }}"
+          action: "{{ mqtt_action }}"
+          stage: "{{ staging }}"
+          private: "{{ mosquitto_password_entry }}"
+          live: "{{ (snapshot.results[0].stdout | from_json).data.passwordfile | b64decode }}"
+          acl: "{{ (snapshot.results[1].stdout | from_json).data.topics | b64decode }}"
+          ca: "{{ (snapshot.results[2].stdout | from_json).data['ca.crt'] }}"
+      register: planned
+      changed_when: false
+      no_log: true
+
+    - name: Report plan without device details
+      ansible.builtin.debug:
+        msg: "{{ 'One account transition needed' if candidate.changed else 'Already reconciled' }}"
+
+    - name: Prepare encrypted local changes only
+      when: staging and candidate.changed
+      no_log: true
+      environment:
+        KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+      block:
+        - name: Seal both values using the active controller
+          ansible.builtin.command:
+            argv: [kubeseal, --controller-namespace, kube-system, --controller-name, sealed-secrets-controller, --format, json]
+            stdin: "{{ resource | to_json }}"
+          vars:
+            resource:
+              apiVersion: v1
+              kind: Secret
+              type: Opaque
+              metadata:
+                namespace: home-automation
+                name: "{{ item.name }}"
+              data: "{{ {item.key: candidate[item.key] | b64encode} }}"
+          loop:
+            - {name: mosquitto-passwords, key: passwordfile}
+            - {name: mosquitto-acl, key: topics}
+          register: sealed
+          changed_when: false
+
+        - name: Verify that the controller can decrypt both candidates
+          ansible.builtin.command:
+            argv: [kubeseal, --controller-namespace, kube-system, --controller-name, sealed-secrets-controller, --validate]
+            stdin: "{{ item.stdout }}"
+          loop: "{{ sealed.results }}"
+          changed_when: false
+
+        - name: Save only encrypted values in the local checkout and private handoff
+          delegate_to: localhost
+          become: false
+          ansible.builtin.command:
+            chdir: "{{ repo }}"
+            argv: ["{{ ansible_playbook_python }}", -B, -m, scripts.mqtt_lifecycle, stage]
+            stdin: "{{ artifacts | to_json }}"
+          vars:
+            artifacts:
+              asset: "{{ mqtt_asset }}"
+              baseline: "{{ mosquitto_password_entry }}"
+              vault: "{{ candidate.vault }}"
+              handoff: "{{ candidate.handoff | default('') }}"
+              passwords: "{{ sealed.results[0].stdout | from_json }}"
+              permissions: "{{ sealed.results[1].stdout | from_json }}"

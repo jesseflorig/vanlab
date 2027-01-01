@@ -13,15 +13,33 @@ PILOT = "feather-test"
 def render(policies):
     if set(policies) - {PILOT}:
         raise ValueError("Review new deployed assets before granting broker access")
+    return render_devices(policies)
+
+
+def render_devices(policies):
     lines = []
     for service in SERVICES:
         lines.extend([f"user {service}", "topic readwrite #", "topic read $SYS/#", ""])
-    # An absent (planned or retired) pilot receives no grants.
-    if PILOT not in policies:
-        return "\n".join(lines)
-    policy = policies[PILOT]
-    if set(policy) != {"account", "read", "write_retained"} or policy["account"] != PILOT:
-        raise ValueError("Unexpected pilot identity or grant type")
+    seen = set(SERVICES)
+    topics = set()
+    for asset, policy in sorted(policies.items()):
+        account = policy["account"]
+        if (not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", account)
+                or account in seen or (asset == PILOT) != (account == PILOT)):
+            raise ValueError("Unexpected or duplicate account")
+        seen.add(account)
+        grants = rgb_topics(policy)
+        if topics.intersection(grants):
+            raise ValueError("Shared device topic")
+        topics.update(grants)
+        lines.extend([f"user {account}", f"topic read {grants[0]}",
+                      *(f"topic write {topic}" for topic in grants[1:]), ""])
+    return "\n".join(lines)
+
+
+def rgb_topics(policy):
+    if set(policy) != {"account", "read", "write_retained"}:
+        raise ValueError("Unexpected grant type")
     command, = policy["read"]
     availability, state, discovery = policy["write_retained"]
     for topic in (command, availability, state, discovery):
@@ -32,9 +50,7 @@ def render(policies):
             or availability != f"{root}/availability" or state != f"{root}/{module}/state"
             or not re.fullmatch(r"homeassistant/light/[^/]+/" + re.escape(module) + "/config", discovery)):
         raise ValueError("Inconsistent RGB profile")
-    lines.extend([f"user {PILOT}", f"topic read {command}",
-                  f"topic write {availability}", f"topic write {state}", f"topic write {discovery}", ""])
-    return "\n".join(lines)
+    return command, availability, state, discovery
 
 
 def inventory(path):
@@ -45,4 +61,8 @@ def inventory(path):
 if __name__ == "__main__":
     if sys.stdout.isatty():
         sys.exit("Use the ACL sealing playbook to avoid displaying private topics")
-    sys.stdout.write(render(inventory(sys.argv[1])))
+    policies = inventory(sys.argv[1])
+    accounts = [row.split(":", 1)[0] for row in sys.stdin.read().splitlines()]
+    if sorted(accounts) != sorted([*SERVICES, *(p["account"] for p in policies.values())]):
+        sys.exit("Account mismatch. Use the MQTT lifecycle playbook.")
+    sys.stdout.write(render(policies))
