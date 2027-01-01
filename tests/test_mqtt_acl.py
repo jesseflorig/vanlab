@@ -12,8 +12,8 @@ MANIFESTS = ROOT / "manifests/home-automation/prereqs"
 PROFILE = {
     PILOT: {
         "account": PILOT,
-        "read": ["test/light/rgb/set"],
-        "write_retained": ["test/light/availability", "test/light/rgb/state",
+        "read": ["fixture/light/rgb/set"],
+        "write_retained": ["fixture/light/availability", "fixture/light/rgb/state",
                            "homeassistant/light/example/rgb/config"],
     }
 }
@@ -34,20 +34,21 @@ class TopicAclTest(unittest.TestCase):
             "topic read frigate/restart", "topic read frigate/notifications/set",
             "topic read frigate/+/ptz", *(f"topic read frigate/+/{key}/set" for key in controls)])
         self.assertEqual(sections[-1].splitlines(), [
-            "user feather-test", "topic read test/light/rgb/set",
-            "topic write test/light/availability", "topic write test/light/rgb/state",
+            "user feather-test", "topic read fixture/light/rgb/set",
+            "topic write fixture/light/availability", "topic write fixture/light/rgb/state",
             "topic write homeassistant/light/example/rgb/config"])
         self.assertNotIn("user feather-test", render({}))
 
     def test_reject_grant_expansion(self):
-        collision = deepcopy(PROFILE)
-        for field in ("read", "write_retained"):
-            collision[PILOT][field] = [t.replace("test/light/", "frigate/light/")
-                                       for t in collision[PILOT][field]]
-        with self.assertRaises(ValueError):
-            render(collision)
-        for topic in ["#", "test/+/rgb/set", "test/light/rgb/set\ntopic readwrite #",
-                      "test/peer/rgb/set", "test/light/rgb/state", "$SYS/test/rgb/set"]:
+        for namespace in ("frigate", "homeassistant", "test", "nodered"):
+            collision = deepcopy(PROFILE)
+            for field in ("read", "write_retained"):
+                collision[PILOT][field] = [t.replace("fixture/light/", namespace + "/light/")
+                                           for t in collision[PILOT][field]]
+            with self.assertRaises(ValueError):
+                render(collision)
+        for topic in ["#", "fixture/+/rgb/set", "fixture/light/rgb/set\ntopic readwrite #",
+                      "fixture/peer/rgb/set", "fixture/light/rgb/state", "$SYS/test/rgb/set"]:
             with self.subTest(topic=topic), self.assertRaises(ValueError):
                 profile = deepcopy(PROFILE)
                 profile[PILOT]["read"] = [topic]
