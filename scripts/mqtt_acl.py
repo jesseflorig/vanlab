@@ -7,6 +7,7 @@ import sys
 
 
 SERVICES = ("homeassistant", "nodered", "frigate-nvr")
+RESERVED_ROOTS = {"homeassistant", "frigate", "nodered", "test"}
 PILOT = "feather-test"
 FRIGATE_CONTROLS = (
     "enabled", "recordings", "snapshots", "detect", "audio", "motion",
@@ -59,7 +60,7 @@ def rgb_topics(policy):
         if not re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)+", topic):
             raise ValueError("Expected literal MQTT topics")
     root, module, verb = command.rsplit("/", 2)
-    if (verb != "set" or root.split("/")[0] in {"homeassistant", "frigate"}
+    if (verb != "set" or root.split("/")[0] in RESERVED_ROOTS
             or availability != f"{root}/availability" or state != f"{root}/{module}/state"
             or not re.fullmatch(r"homeassistant/light/[^/]+/" + re.escape(module) + "/config", discovery)):
         raise ValueError("Inconsistent RGB profile")

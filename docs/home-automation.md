@@ -122,6 +122,121 @@ receive no grants. A retired record cannot be onboarded.
    Git revert and verify the broker again. Reverting retirement restores
    access, so obtain approval before doing so.
 
+## MQTT topic ownership
+
+Use this table to review unexpected publications. The owner is the expected
+publisher. Home Assistant and Node-RED still have broad application access.
+
+| Topic | Expected publisher |
+| --- | --- |
+| `$SYS/#` | Mosquitto |
+| `frigate/available`, events, reviews, stats, camera state and snapshots under `frigate/#` | Frigate |
+| Frigate camera controls ending in `/set`, PTZ, restart and onConnect | Authorized controllers |
+| Device availability, module state and the exact discovery record | The owning Fleet1 device |
+| Device commands advertised in discovery | Home Assistant and authorized automations |
+| `homeassistant/status` | Home Assistant |
+| `nodered/#` | Node-RED flows |
+| `test/#` | Development clients using disposable, non-retained messages |
+
+The Vanlab renderer reserves the top-level roots `homeassistant`, `frigate`,
+`nodered` and `test` against RGB device roots. Discovery under
+`homeassistant/light/…` remains separate. Use `test/<flow>/<case>` for
+synthetic events. Check wildcard automations first. Use an isolated broker
+for control, discovery and retained-message tests.
+
+### Read-only retained audit
+
+Run `ansible-playbook -i hosts.ini playbooks/utilities/audit-mqtt-retained.yml`
+with the trusted Fleet1 checkout. A temporary TLS client inside Home Assistant
+uses its existing MQTT settings and a separate clean session. It subscribes
+to `#` for eight seconds, ignores live traffic and returns aggregate counts.
+No payloads, topic names or credentials are printed. The sample excludes
+broker statistics and may be incomplete during reconnects or heavy traffic.
+
+Review missing Fleet1 records, retained commands, unexpected discovery,
+unclassified topics and retained test records. Compare against deployed
+inventory and camera configuration before investigating individual records.
+MQTT retained delivery does not establish age or publisher identity.
+Never clear records solely on these counts. Obtain approval for deletion.
+
+### Local denial monitor prototype
+
+The production logging levels on Mosquitto 2.0.22 omitted denied publishes
+in a controlled test. Absence of denials in current logs is inconclusive.
+Run the isolated test from the repository root.
+
+```sh
+docker run --rm --network none --user 1883:1883 \
+  -v "$PWD/scripts/mqtt-denial-monitor.sh:/monitor.sh:ro" \
+  -v "$PWD/tests/mqtt_denial_monitor.sh:/test.sh:ro" \
+  --entrypoint /bin/sh eclipse-mosquitto:2.0.22 /test.sh
+```
+
+The wrapper enables verbose logging only in the test container. A private
+pipe filters both streams before stdout. Each matching rejected publish emits
+`mqtt_publish_denied`. Connection and disconnection markers contain no
+identities. The filter also reports readiness, warnings and errors. It
+cannot identify permitted writes by the wrong controller.
+
+Run the persistence and failure checks and the synthetic load comparison
+in separate disposable containers. Add `--cpuset-cpus 0` to the Docker
+options to pin all participants to one CPU.
+
+```sh
+for scenario in failure load; do
+  docker run --rm --network none --user 1883:1883 \
+    -v "$PWD/scripts/mqtt-denial-monitor.sh:/monitor.sh:ro" \
+    -v "$PWD/tests/mqtt_monitor_load.sh:/test.sh:ro" \
+    --entrypoint /bin/sh eclipse-mosquitto:2.0.22 \
+    -c "timeout 90 sh /test.sh $scenario" || exit 1
+done
+```
+
+Each trial sends 20,000 one-KiB states and 256 128-KiB snapshots across
+four synthetic camera paths at QoS 1. The subscriber checks counts by size.
+Compare the median of three trials per mode. CPU ticks cover the broker and,
+when enabled, the wrapper and filter. Elapsed time includes local clients.
+There is no TLS or external storage in this benchmark.
+
+Keep this prototype isolated. A dead or suspended filter now triggers
+`mqtt_monitor_failed`, broker shutdown and a nonzero exit. This couples
+broker availability to the monitor. A blocked downstream log sink can still
+stall a running filter. The prototype also increases CPU use under load.
+No production deployment or alert is configured. An alternative must
+isolate failures and verify log collection before rollout. A candidate
+five-minute LogQL count after deployment is
+`sum(count_over_time({namespace="home-automation",container="mosquitto"} |~ "^mqtt_publish_denied$" [5m]))`.
+Check monitor health separately before interpreting an empty result.
+
+### Independent MQTT observation experiment
+
+Run the synthetic comparison only inside the disposable container. It
+enables debug logging for ground truth and reloads a fixture ACL.
+
+```sh
+docker run --rm --network none --user 1883:1883 \
+  -v "$PWD/tests/mqtt_independent_observer.sh:/test.sh:ro" \
+  --entrypoint sh eclipse-mosquitto:2.0.22 -c 'timeout 22 sh /test.sh'
+```
+
+The test compares an allowed publish and three denials against a separate
+subscriber, topic logs, the dropped-message counter and publisher responses.
+It suspends and kills the subscriber, then deliberately grants the blocked
+topic to confirm the MQTT 5 publisher can detect policy drift.
+
+The [2.0.22 publish handler](https://github.com/eclipse-mosquitto/mosquitto/blob/v2.0.22/src/handle_publish.c#L224-L239)
+logs ACL denials at debug level. The [topic logger](https://github.com/eclipse-mosquitto/mosquitto/blob/v2.0.22/src/logging.c#L323)
+excludes debug messages. Do not infer successful authorization from an
+empty subscriber log or a steady dropped-message counter.
+
+A periodic MQTT 5 QoS 1 check can verify its own permissions. Require a
+successful acknowledgement and matching delivery for an allowed message,
+and reason code 135 for a forbidden write. An acknowledgement of 16 means
+the broker accepted a message with no matching subscribers. Treat that as
+a failure for a forbidden write. Connection errors and timeouts never
+count as a successful denial. No production probe account exists for this
+experiment. Keep synthetic commands away from device and discovery paths.
+
 ## Feather topic policy
 
 The broker loads a required ACL from the separate `mosquitto-acl` Secret.

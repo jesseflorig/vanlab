@@ -1,0 +1,40 @@
+---
+- name: Sample retained topic ownership without publishing or logging private data
+  hosts: servers[0]
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Validate private Fleet1 policies
+      delegate_to: localhost
+      become: false
+      ansible.builtin.command:
+        chdir: "{{ playbook_dir }}/../.."
+        argv:
+          - "{{ ansible_playbook_python }}"
+          - -B
+          - -c
+          - |
+            from scripts.mqtt_acl import inventory, render_devices
+            import json
+            policies = inventory("../fleet1-iot")
+            render_devices(policies)
+            print(json.dumps(policies))
+      changed_when: false
+      register: policies
+      no_log: true
+
+    - name: Use a separate clean TLS session and summarize inside Home Assistant
+      ansible.builtin.command:
+        cmd: kubectl -n home-automation exec -i home-assistant-0 -c home-assistant -- python3 -B -
+        stdin: |
+          {{ lookup('file', playbook_dir + '/../../scripts/mqtt_retained.py') }}
+          import base64
+          expected = json.loads(base64.b64decode("{{ policies.stdout | b64encode }}"))
+          print(json.dumps(summarize(sample(), expected)))
+      register: audit
+      changed_when: false
+      no_log: true
+
+    - name: Report counts only
+      ansible.builtin.debug:
+        msg: "{{ audit.stdout | from_json }}"
