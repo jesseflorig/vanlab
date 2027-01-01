@@ -174,13 +174,36 @@ docker run --rm --network none --user 1883:1883 \
 
 The wrapper enables verbose logging only in the test container. A private
 pipe filters both streams before stdout. Each matching rejected publish emits
-`mqtt_publish_denied`. The other broker markers indicate readiness, warnings
-or errors. The wrapper discards ordinary diagnostics, including reconnect
-details. It cannot identify permitted writes by the wrong controller.
+`mqtt_publish_denied`. Connection and disconnection markers contain no
+identities. The filter also reports readiness, warnings and errors. It
+cannot identify permitted writes by the wrong controller.
 
-No production deployment or alert is configured. Before rollout, measure
-load with camera traffic, test filter failure and persistent shutdown,
-restore safe reconnect diagnostics and verify log collection. A candidate
+Run the persistence and failure checks and the synthetic load comparison
+in separate disposable containers. Add `--cpuset-cpus 0` to the Docker
+options to pin all participants to one CPU.
+
+```sh
+for scenario in failure load; do
+  docker run --rm --network none --user 1883:1883 \
+    -v "$PWD/scripts/mqtt-denial-monitor.sh:/monitor.sh:ro" \
+    -v "$PWD/tests/mqtt_monitor_load.sh:/test.sh:ro" \
+    --entrypoint /bin/sh eclipse-mosquitto:2.0.22 \
+    -c "timeout 90 sh /test.sh $scenario" || exit 1
+done
+```
+
+Each trial sends 20,000 one-KiB states and 256 128-KiB snapshots across
+four synthetic camera paths at QoS 1. The subscriber checks counts by size.
+Compare the median of three trials per mode. CPU ticks cover the broker and,
+when enabled, the wrapper and filter. Elapsed time includes local clients.
+There is no TLS or external storage in this benchmark.
+
+Keep this prototype isolated. A dead or suspended filter now triggers
+`mqtt_monitor_failed`, broker shutdown and a nonzero exit. This couples
+broker availability to the monitor. A blocked downstream log sink can still
+stall a running filter. The prototype also increases CPU use under load.
+No production deployment or alert is configured. An alternative must
+isolate failures and verify log collection before rollout. A candidate
 five-minute LogQL count after deployment is
 `sum(count_over_time({namespace="home-automation",container="mosquitto"} |~ "^mqtt_publish_denied$" [5m]))`.
 Check monitor health separately before interpreting an empty result.

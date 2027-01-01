@@ -37,11 +37,13 @@ expect() {
 printf 'mqtt_broker_ready\n' > expected
 expect startup
 publish 'test/Denied PUBLISH from fixture'
+printf 'mqtt_client_connected\nmqtt_client_disconnected\n' >> expected
+expect allowed
 publish 'private/blocked'
-printf 'mqtt_publish_denied\n' >> expected
+printf 'mqtt_client_connected\nmqtt_publish_denied\nmqtt_client_disconnected\n' >> expected
 expect first
 publish 'private/blocked-again'
-printf 'mqtt_publish_denied\n' >> expected
+printf 'mqtt_client_connected\nmqtt_publish_denied\nmqtt_client_disconnected\n' >> expected
 expect second
 kill -TERM "$monitor"
 wait "$monitor"
